@@ -208,3 +208,24 @@ fn multibyte_utf8_is_validated() {
     assert!(full(&g, "\"\\u00e9\\uFFFD\\ucafe\""));
     assert!(!prefix(&g, "\"\\ud83d"));
 }
+
+#[test]
+fn escaped_quotes_are_part_of_declared_property_names() {
+    let g = grammar(json!({
+        "type": "object",
+        "properties": {
+            "display": {"type": "boolean"},
+            "display \"name\"": {"type": "string"},
+            "\\\"": {"type": "integer"}
+        },
+        "required": ["display \"name\"", "\\\""]
+    }));
+    assert!(full(&g, r#"{"display \"name\"":"Ada","\\\"":1}"#));
+    assert!(full(
+        &g,
+        r#"{"\\\"":1,"display":true,"display \"name\"":"Ada"}"#
+    ));
+    assert!(!full(&g, r#"{"display":"Ada","\\\"":1}"#));
+    assert!(!full(&g, r#"{"display \"name\"":true,"\\\"":1}"#));
+    assert!(!full(&g, r#"{"display \"name\"":"Ada","\\\"":1,"\\\"":2}"#));
+}
