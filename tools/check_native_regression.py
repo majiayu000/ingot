@@ -22,15 +22,20 @@ def main():
     p.add_argument("--long", action="store_true", help="include 2112-token sparse attention boundary case")
     a = p.parse_args()
     corpus = json.loads(a.corpus.read_text())
+    if not isinstance(corpus, dict):
+        p.error("corpus must be a JSON object keyed by case name")
+    family = [(name, case) for name, case in corpus.items() if name.startswith(a.prefix + "-")]
+    selected = [(name, case) for name, case in family if a.long or not name.endswith("-long")]
+    if not selected:
+        hint = "; pass --long to include long cases" if family else ""
+        p.error(f"no runnable {a.prefix} cases in the corpus{hint}")
     a.output.mkdir(parents=True, exist_ok=False)
     report = {"scope": "Full-logit native before/after regression; not an independent quality oracle",
               "model": str(a.model), "budget_gib": a.budget_gib, "runs": [], "binaries": {}}
     for arm, binary in [("A", a.baseline), ("B", a.candidate)]:
         report["binaries"][arm] = {"path": str(binary.resolve()),
                                   "sha256": hashlib.sha256(binary.read_bytes()).hexdigest()}
-    for name, case in corpus.items():
-        if not name.startswith(a.prefix + "-") or (name.endswith("-long") and not a.long):
-            continue
+    for name, case in selected:
         tokens = a.corpus.parent / case["file"]
         count = tokens.stat().st_size // 4
         if count != case["tokens"] or tokens.stat().st_size % 4:
