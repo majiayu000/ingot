@@ -149,10 +149,22 @@ fn install(args: &[OsString]) -> Result<()> {
             program.display()
         );
     }
+    // launchd does not inherit the working directory of this command.
+    // Anchor relative model paths without requiring the directory to exist.
+    let models = std::env::var_os("INGOT_MODELS")
+        .map(PathBuf::from)
+        .map(|dir| {
+            if dir.as_os_str().is_empty() || dir.is_absolute() {
+                Ok(dir)
+            } else {
+                std::env::current_dir().map(|cwd| cwd.join(dir))
+            }
+        })
+        .transpose()?;
     let agent = Agent {
         program,
         args: serve_args,
-        models: std::env::var_os("INGOT_MODELS").map(PathBuf::from),
+        models,
         logs: paths.logs.clone(),
     };
     let plist = agent.plist();
