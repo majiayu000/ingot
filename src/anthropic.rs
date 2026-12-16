@@ -253,15 +253,22 @@ pub(crate) fn parse_request(body: &[u8]) -> Result<(Request, String), ApiError> 
             .and_then(Value::as_bool)
             .unwrap_or(false);
     }
-    let number = |key: &str| fields.get(key).and_then(Value::as_f64);
+    let number = |key: &str, default: f32| {
+        fields.get(key).map_or(Ok(default), |v| {
+            v.as_f64()
+                .map(|n| n as f32)
+                .ok_or_else(|| bad(format!("{key} must be a number"), None))
+        })
+    };
     let d = Sampling::default();
     let sampling = Sampling {
-        temperature: number("temperature").map_or(d.temperature, |v| v as f32),
-        top_p: number("top_p").map_or(d.top_p, |v| v as f32),
-        top_k: fields
-            .get("top_k")
-            .and_then(Value::as_u64)
-            .map_or(d.top_k, |v| v as usize),
+        temperature: number("temperature", d.temperature)?,
+        top_p: number("top_p", d.top_p)?,
+        top_k: fields.get("top_k").map_or(Ok(d.top_k), |v| {
+            v.as_u64()
+                .map(|n| n as usize)
+                .ok_or_else(|| bad("top_k must be a non-negative integer", None))
+        })?,
         seed: crate::sampling::random_seed(),
         ..d
     };
@@ -593,5 +600,47 @@ mod tests {
             ("stop_sequence", json!("X"))
         );
         assert_eq!(finish_fields("stop", None), ("end_turn", Value::Null));
+    }
+    #[test]
+    fn rejects_invalid_sampling_types_instead_of_using_defaults() {
+        for (key, value) in [
+            ("temperature", json!("0.5")),
+            ("top_p", json!(false)),
+            ("top_k", json!(-1)),
+            ("top_k", json!(1.5)),
+            ("top_k", json!("5")),
+        ] {
+            let mut body = json!({"max_tokens": 1, "messages": [{"role": "user", "content": "x"}]});
+            body[key] = value;
+            let error = parse_request(body.to_string().as_bytes()).unwrap_err();
+            assert_eq!(error.status, 400);
+            assert!(error.message.contains(key), "{body}: {error:?}");
+        }
+    }
+    #[test]
+    fn sampling_numbers_and_null_defaults_are_preserved() {
+        for (options, expected) in [
+            (
+                json!({"temperature": 0.5, "top_p": 0.75, "top_k": 12}),
+                (0.5, 0.75, 12),
+            ),
+            (
+                json!({"temperature": null, "top_p": null, "top_k": null}),
+                (0., 1., 0),
+            ),
+            (
+                json!({"temperature": 0, "top_p": 1, "top_k": 0}),
+                (0., 1., 0),
+            ),
+        ] {
+            let mut body = options;
+            body["max_tokens"] = json!(1);
+            body["messages"] = json!([{"role": "user", "content": "x"}]);
+            let s = parse_request(body.to_string().as_bytes())
+                .unwrap()
+                .0
+                .sampling;
+            assert_eq!((s.temperature, s.top_p, s.top_k), expected);
+        }
     }
 }
