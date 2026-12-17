@@ -637,3 +637,33 @@ fn hf_pull_reports_missing_files_mismatches_and_http_errors() {
     let err = pull(&m, "hf:org/repo/f.gguf", &root, NO_SERVER).unwrap_err();
     assert!(err.to_string().contains("cannot list"), "{err}");
 }
+
+#[test]
+fn list_uses_the_fitting_measurement_for_repeated_contexts() {
+    let base = format!(
+        "[sample]\nkind = main\nsummary = test\nresident_bytes = 1\nfile = org/repo {} a.gguf 1 {}\n",
+        "a".repeat(40),
+        "b".repeat(64)
+    );
+    let root = temp("list-repeated-context");
+    for measurements in [
+        "4096:14.5 2048:4 4096:5.75",
+        "4096:5.75 4096:14.5 2048:4",
+        "4096:5.9 4096:5.75 2048:4",
+    ] {
+        let manifest = Manifest::parse(&format!("{base}memory = {measurements}")).unwrap();
+        let model = manifest.get("sample").unwrap();
+        assert_eq!(model.fitting_context(6), Some(4096));
+        assert_eq!(model.fitting_context(5), Some(2048));
+        let table = list(&manifest, &root, "test", 10 * GIB).unwrap();
+        let row = table
+            .lines()
+            .find(|line| line.starts_with("sample"))
+            .unwrap();
+        assert!(
+            row.contains("6 GiB (context 4096, measured 5.75 GiB)"),
+            "{row}"
+        );
+    }
+    fs::remove_dir(&root).unwrap();
+}

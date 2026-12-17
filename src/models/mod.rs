@@ -65,11 +65,17 @@ impl Model {
 
     /// Longest chat context that fits `cap_gib` of engine memory.
     pub fn fitting_context(&self, cap_gib: u64) -> Option<usize> {
+        self.fitting_measurement(cap_gib)
+            .map(|(context, _)| context)
+    }
+
+    fn fitting_measurement(&self, cap_gib: u64) -> Option<(usize, f64)> {
         self.memory
             .iter()
+            .copied()
             .filter(|(_, gib)| *gib <= cap_gib as f64)
-            .map(|(context, _)| *context)
-            .max()
+            // Prefer the longest context, then its lowest fitting measurement.
+            .max_by(|(a, need_a), (b, need_b)| a.cmp(b).then_with(|| need_b.total_cmp(need_a)))
     }
 
     /// True when the engine can stream this model's experts within `cap_gib`.
@@ -631,9 +637,8 @@ pub fn list(manifest: &Manifest, root: &Path, device: &str, working_set: u64) ->
         let (kind, budget) = match m.kind {
             Kind::Main => {
                 let cap = budget_cap_gib(working_set);
-                let budget = match (m.fitting_context(cap), m.stream_gib) {
-                    (Some(context), None) => {
-                        let (_, need) = m.memory.iter().find(|(c, _)| *c == context).unwrap();
+                let budget = match (m.fitting_measurement(cap), m.stream_gib) {
+                    (Some((context, need)), None) => {
                         // MEMORY_GIB accepts whole GiB; never round below the measured need.
                         format!(
                             "{:.0} GiB (context {context}, measured {need} GiB)",
