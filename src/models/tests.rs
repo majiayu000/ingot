@@ -130,6 +130,36 @@ fn manifest_rejects_malformed_entries() {
 }
 
 #[test]
+fn manifest_requires_positive_finite_memory_measurements() {
+    let model = format!(
+        "[sample]\nkind = main\nsummary = test\nresident_bytes = 1\nfile = org/repo {} a.gguf 1 {}\n",
+        "a".repeat(40),
+        "b".repeat(64)
+    );
+    // Missing measurements are allowed; zero must not turn into a free recommendation.
+    assert!(Manifest::parse(&model).is_ok());
+    for bad in ["0", "-0", "-0.5", "NaN", "inf", "1e999"] {
+        for line in [
+            format!("memory = 512:1.25 1024:{bad}"),
+            format!("stream_gib = {bad}"),
+        ] {
+            let error = Manifest::parse(&format!("{model}{line}")).unwrap_err();
+            assert!(error.to_string().contains("line 6"), "{error}");
+        }
+    }
+    assert!(Manifest::parse(&format!("{model}memory = 0:1")).is_err());
+    let valid = Manifest::parse(&format!(
+        "{model}memory = 512:1.25 1024:2\nstream_gib = 0.5"
+    ))
+    .unwrap();
+    let sample = valid.get("sample").unwrap();
+    assert_eq!(sample.fitting_context(1), None);
+    assert_eq!(sample.fitting_context(2), Some(1024));
+    assert!(!sample.streams_in(0));
+    assert!(sample.streams_in(1));
+}
+
+#[test]
 fn recommendation_caps_at_working_set() {
     assert_eq!(
         recommend(40 * GIB, 72 * GIB),
