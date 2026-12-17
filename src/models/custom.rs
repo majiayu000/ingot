@@ -212,7 +212,11 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
                         list.push(json!(raw));
                     }
                 } else {
-                    let number: Value = serde_json::from_str(raw.trim_matches('"'))
+                    let raw = raw
+                        .strip_prefix('"')
+                        .and_then(|value| value.strip_suffix('"'))
+                        .unwrap_or(raw);
+                    let number: Value = serde_json::from_str(raw)
                         .map_err(|_| invalid(format!("{key} must be a number")))?;
                     check_parameter(key, &number)?;
                     custom.parameters.insert(key.into(), number);
