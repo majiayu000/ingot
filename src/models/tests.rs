@@ -150,6 +150,26 @@ fn recommendation_caps_at_working_set() {
 }
 
 #[test]
+fn list_recommends_whole_gib_for_measured_contexts() {
+    let manifest = Manifest::builtin().unwrap();
+    let root = temp("list-budgets");
+    for (cap, name, context, measured, budget) in [
+        (6, "qwen3-8b-q4_k_m", 2048, 5.8, 6),
+        (8, "qwen3-8b-q4_k_m", 8192, 7.5, 8),
+        (5, "gemma3-4b-it-qat-q4_0", 8192, 5.0, 5),
+    ] {
+        let table = list(&manifest, &root, "test", (cap + 4) * GIB).unwrap();
+        let row = table.lines().find(|line| line.starts_with(name)).unwrap();
+        let (_, recommendation) = row.split_once("missing").unwrap();
+        let value = recommendation.split_whitespace().next().unwrap();
+        assert_eq!(value.parse::<usize>(), Ok(budget), "{row}");
+        assert!(row.contains(&format!("context {context}")), "{row}");
+        assert!(row.contains(&format!("measured {measured} GiB")), "{row}");
+    }
+    fs::remove_dir(&root).unwrap();
+}
+
+#[test]
 fn download_resumes_from_partial_file() {
     let data: Vec<u8> = (0..300_000u32).map(|i| (i * 7) as u8).collect();
     let m = manifest(&[("m", "f.gguf", &data)]);
@@ -494,6 +514,26 @@ fn hf_spec_parses_repo_path_revision_and_shards() {
     ] {
         assert!(spec(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn missing_hf_hint_preserves_revision() {
+    let root = temp("hf-hint");
+    for name in [
+        "hf:org/repo/model.gguf",
+        "hf:org/repo/sub/model.gguf@v1.0",
+        "hf:org/repo/m-00002-of-00003.gguf@release/stable",
+    ] {
+        let spec = hf::Spec::parse(name).unwrap().unwrap();
+        let error = spec.resolve(&root).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        let message = error.to_string();
+        assert!(
+            message.contains(&format!("run `ingot pull {name}`")),
+            "{message}"
+        );
+    }
+    fs::remove_dir(&root).unwrap();
 }
 
 #[test]

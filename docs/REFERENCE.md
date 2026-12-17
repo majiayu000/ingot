@@ -545,6 +545,9 @@ supports, so a pulled GGUF of another architecture is rejected when loaded.
 
 `models` reads the Metal device's `recommendedMaxWorkingSetSize` and
 recommends "resident weights + 4 GiB", capped at the working set minus 4 GiB.
+For models without expert streaming, the table shows the measured memory for
+the longest fitting context and rounds the recommended `MEMORY_GIB` up to a
+whole number of GiB, as required by the CLI.
 Resident weights exclude Qwen's `per_layer_token_embd`, which is mmap-read by
 row. When not all experts fit, the model is marked as SSD expert streaming:
 dense weights stay resident and routed experts are read from SSD through fixed
