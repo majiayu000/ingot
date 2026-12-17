@@ -97,6 +97,13 @@ impl Custom {
     }
 }
 
+fn decode_saved_model(bytes: &[u8], source: &Path) -> Result<Custom> {
+    let with_path =
+        |error: &dyn std::fmt::Display| invalid(format!("{}: {error}", source.display()));
+    let value = serde_json::from_slice(bytes).map_err(|e| with_path(&e))?;
+    Custom::from_json(&value).map_err(|e| with_path(&e))
+}
+
 pub fn list(root: &Path) -> Result<Vec<Custom>> {
     let entries = match fs::read_dir(root.join("custom")) {
         Ok(entries) => entries,
@@ -108,9 +115,7 @@ pub fn list(root: &Path) -> Result<Vec<Custom>> {
         let entry = entry?;
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "json") && !entry.file_type()?.is_dir() {
-            let value: Value = serde_json::from_slice(&fs::read(&path)?)
-                .map_err(|e| invalid(format!("{}: {e}", path.display())))?;
-            models.push(Custom::from_json(&value)?);
+            models.push(decode_saved_model(&fs::read(&path)?, &path)?);
         }
     }
     models.sort_by(|a, b| a.name.cmp(&b.name));
@@ -121,12 +126,9 @@ pub fn load(root: &Path, name: &str) -> Result<Option<Custom>> {
     if check_name(name).is_err() {
         return Ok(None);
     }
-    match fs::read(path(root, name)) {
-        Ok(bytes) => {
-            let value: Value = serde_json::from_slice(&bytes)
-                .map_err(|e| invalid(format!("custom model {name}: {e}")))?;
-            Custom::from_json(&value).map(Some)
-        }
+    let source = path(root, name);
+    match fs::read(&source) {
+        Ok(bytes) => decode_saved_model(&bytes, &source).map(Some),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
