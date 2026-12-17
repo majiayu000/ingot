@@ -38,6 +38,10 @@ jobs:
           cargo test --release --locked --lib -- --skip 'metal::' --skip 'weights::tests::'
       - name: CLI entry point tests (no model or GPU)
         run: cargo test --release --locked --bin ingot --test cli
+      - name: Custom model metadata and Modelfile regression tests (no model or GPU)
+        run: >-
+          cargo test --release --locked
+          --test custom_metadata_listing --test modelfile_utf8_signature
       - name: Native validation orchestration (mocked, no weights)
         run: bash tests/native_validation.sh
       # metal::* and weights::tests::* create a Metal device and run kernels.
