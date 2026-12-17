@@ -625,7 +625,11 @@ pub fn list(manifest: &Manifest, root: &Path, device: &str, working_set: u64) ->
                 let budget = match (m.fitting_context(cap), m.stream_gib) {
                     (Some(context), None) => {
                         let (_, need) = m.memory.iter().find(|(c, _)| *c == context).unwrap();
-                        format!("{need:.1} GiB (context {context})")
+                        // MEMORY_GIB accepts whole GiB; never round below the measured need.
+                        format!(
+                            "{:.0} GiB (context {context}, measured {need} GiB)",
+                            need.ceil()
+                        )
                     }
                     (None, _) if !m.memory.is_empty() && !m.streams_in(cap) => {
                         "too large for this Mac".to_string()
