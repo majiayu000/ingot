@@ -63,11 +63,21 @@ fn check_parameter(key: &str, value: &Value) -> Result<()> {
 impl Custom {
     pub fn from_json(value: &Value) -> Result<Self> {
         let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        let system = match value.get("system") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(system)) => system.clone(),
+            _ => return Err(invalid("custom model system must be a string")),
+        };
+        let parameters = match value.get("parameters") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(parameters)) => parameters.clone(),
+            _ => return Err(invalid("custom model parameters must be an object")),
+        };
         let custom = Self {
             name: text("name"),
             base: text("base"),
-            system: text("system"),
-            parameters: value["parameters"].as_object().cloned().unwrap_or_default(),
+            system,
+            parameters,
         };
         custom.check()?;
         Ok(custom)
@@ -308,5 +318,48 @@ mod tests {
         for bad in ["", "../x", "a/b", ".hidden", "a b"] {
             assert!(check_name(bad).is_err(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod saved_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn saved_metadata_rejects_present_mistyped_optional_fields() {
+        for (field, bad) in [
+            ("system", json!(7)),
+            ("system", json!(["Be brief."])),
+            ("parameters", json!(false)),
+            ("parameters", json!([{"temperature": 0.2}])),
+        ] {
+            let mut value = json!({"name": "sample", "base": "local"});
+            value[field] = bad;
+            let error = Custom::from_json(&value).unwrap_err();
+            assert!(error.to_string().contains(field), "{error}");
+        }
+    }
+
+    #[test]
+    fn saved_metadata_retains_null_defaults_and_valid_round_trips() {
+        let minimal = json!({"name": "sample", "base": "local"});
+        let mut nullable = minimal.clone();
+        nullable["system"] = Value::Null;
+        nullable["parameters"] = Value::Null;
+        assert_eq!(
+            Custom::from_json(&minimal).unwrap(),
+            Custom::from_json(&nullable).unwrap()
+        );
+
+        let populated = json!({"name": "sample", "base": "local", "system": " Keep this\n ",
+            "parameters": {"temperature": 0.25, "stop": ["END"]}});
+        assert_eq!(Custom::from_json(&populated).unwrap().to_json(), populated);
+        let unknown = json!({"name": "sample", "base": "local", "parameters": {"nope": 1}});
+        assert!(
+            Custom::from_json(&unknown)
+                .unwrap_err()
+                .to_string()
+                .contains("nope")
+        );
     }
 }
