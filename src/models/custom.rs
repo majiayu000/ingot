@@ -153,27 +153,35 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
     };
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
-        let line = line.trim();
+        let line = line.trim_start();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let quoted = rest.trim_start().strip_prefix("\"\"\"");
         let rest = rest.trim();
         // `"""` values may span lines.
-        let mut value = rest.to_owned();
-        if let Some(open) = rest.strip_prefix("\"\"\"") {
-            value = open.to_owned();
-            while !value.ends_with("\"\"\"") || (value.len() < 3) {
-                let next = lines
+        let value = if let Some(mut part) = quoted {
+            let mut value = String::new();
+            loop {
+                // Ignore whitespace after the closing delimiter, not inside the prompt.
+                if let Some(last) = part.trim_end().strip_suffix("\"\"\"") {
+                    value.push_str(last);
+                    break;
+                }
+                value.push_str(part);
+                value.push('\n');
+                part = lines
                     .next()
                     .ok_or_else(|| invalid("unterminated \"\"\" in Modelfile"))?;
-                value.push('\n');
-                value.push_str(next);
             }
-            value.truncate(value.len() - 3);
-        } else if let Some(inner) = rest.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
-            value = inner.to_owned();
-        }
+            value
+        } else {
+            rest.strip_prefix('"')
+                .and_then(|r| r.strip_suffix('"'))
+                .unwrap_or(rest)
+                .to_owned()
+        };
         match word.to_ascii_uppercase().as_str() {
             "FROM" => custom.base = value.strip_suffix(":latest").unwrap_or(&value).into(),
             "SYSTEM" => custom.system = value,
@@ -250,6 +258,27 @@ mod tests {
         assert!(parse_modelfile("FROM m\nTEMPLATE x").is_err());
         assert!(parse_modelfile("FROM m\nPARAMETER nope 1").is_err());
     }
+    #[test]
+    fn multiline_modelfile_closing_quotes_allow_trailing_whitespace() {
+        let parsed = parse_modelfile(
+            "FROM sample\r\nSYSTEM \"\"\"First  \r\n  second  \r\nlast  \"\"\"  \t\r\n\
+             PARAMETER temperature 0.25\r\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.system, "First  \n  second  \nlast  ");
+        assert_eq!(parsed.parameters["temperature"], 0.25);
+    }
+
+    #[test]
+    fn multiline_license_must_not_consume_the_following_system_prompt() {
+        let parsed = parse_modelfile(
+            "FROM sample\nLICENSE \"\"\"terms\napply\"\"\" \t\nSYSTEM \"\"\"Keep this\"\"\"",
+        )
+        .unwrap();
+        assert_eq!(parsed.system, "Keep this");
+        assert!(parse_modelfile("FROM sample\nSYSTEM \"\"\"one\n  two  ").is_err());
+    }
+
     #[test]
     fn requests_take_defaults_only_where_unset() {
         let custom = Custom {

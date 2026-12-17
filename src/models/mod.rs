@@ -88,6 +88,11 @@ impl Manifest {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
+        let measured_gib = |text: &str| {
+            text.parse::<f64>()
+                .ok()
+                .filter(|gib| gib.is_finite() && *gib > 0.0)
+        };
         let mut models: Vec<Model> = Vec::new();
         let mut keys: HashSet<&str> = HashSet::new();
         for (n, raw) in text.lines().enumerate() {
@@ -146,13 +151,17 @@ impl Manifest {
                         .split_whitespace()
                         .map(|entry| {
                             let (context, gib) = entry.split_once(':')?;
-                            Some((context.parse().ok()?, gib.parse().ok()?))
+                            let context = context.parse::<usize>().ok().filter(|n| *n > 0)?;
+                            Some((context, measured_gib(gib)?))
                         })
                         .collect::<Option<_>>()
-                        .ok_or_else(|| error("memory needs CONTEXT:GIB entries"))?
+                        .ok_or_else(|| error("memory needs positive CONTEXT:GIB entries"))?
                 }
                 "stream_gib" => {
-                    model.stream_gib = Some(value.parse().map_err(|_| error("stream_gib"))?)
+                    model.stream_gib = Some(
+                        measured_gib(value)
+                            .ok_or_else(|| error("stream_gib must be positive and finite"))?,
+                    )
                 }
                 "file" => {
                     let fields: Vec<_> = value.split_whitespace().collect();
