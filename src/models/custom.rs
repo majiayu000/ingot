@@ -201,14 +201,18 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
                 let (key, raw) = rest
                     .split_once(char::is_whitespace)
                     .ok_or_else(|| invalid(format!("PARAMETER needs a value: {line}")))?;
-                let raw = raw.trim().trim_matches('"');
+                let raw = raw.trim();
                 if key == "stop" {
+                    let raw = raw
+                        .strip_prefix('"')
+                        .and_then(|value| value.strip_suffix('"'))
+                        .unwrap_or(raw);
                     let list = custom.parameters.entry("stop").or_insert_with(|| json!([]));
                     if let Value::Array(list) = list {
                         list.push(json!(raw));
                     }
                 } else {
-                    let number: Value = serde_json::from_str(raw)
+                    let number: Value = serde_json::from_str(raw.trim_matches('"'))
                         .map_err(|_| invalid(format!("{key} must be a number")))?;
                     check_parameter(key, &number)?;
                     custom.parameters.insert(key.into(), number);
