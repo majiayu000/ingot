@@ -105,8 +105,9 @@ pub fn list(root: &Path) -> Result<Vec<Custom>> {
     };
     let mut models = Vec::new();
     for entry in entries {
-        let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "json") {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "json") && !entry.file_type()?.is_dir() {
             let value: Value = serde_json::from_slice(&fs::read(&path)?)
                 .map_err(|e| invalid(format!("{}: {e}", path.display())))?;
             models.push(Custom::from_json(&value)?);
@@ -161,7 +162,7 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
         system: String::new(),
         parameters: Map::new(),
     };
-    let mut lines = text.lines();
+    let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
     while let Some(line) = lines.next() {
         let line = line.trim_start();
         if line.is_empty() || line.starts_with('#') {
