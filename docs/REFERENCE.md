@@ -459,7 +459,8 @@ ingot service uninstall
 It runs `ingot serve` without MODEL on 127.0.0.1 (`--port`, `--default`,
 `--keep-alive` and `--context` are passed on), starts at login, restarts after
 a crash and logs to `~/Library/Logs/ingot/serve.log`. `INGOT_MODELS` is
-recorded when it is set. Install the binary first (`scripts/install.sh`) so the
+recorded when it is set; non-empty relative model paths are resolved from the directory
+where you run the install command. Install the binary first (`scripts/install.sh`) so the
 agent does not point into `target/`. `uninstall` unloads and removes the agent
 and keeps the logs.
 
