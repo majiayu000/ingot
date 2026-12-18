@@ -65,11 +65,17 @@ impl Model {
 
     /// Longest chat context that fits `cap_gib` of engine memory.
     pub fn fitting_context(&self, cap_gib: u64) -> Option<usize> {
+        self.fitting_measurement(cap_gib)
+            .map(|(context, _)| context)
+    }
+
+    fn fitting_measurement(&self, cap_gib: u64) -> Option<(usize, f64)> {
         self.memory
             .iter()
+            .copied()
             .filter(|(_, gib)| *gib <= cap_gib as f64)
-            .map(|(context, _)| *context)
-            .max()
+            // Prefer the longest context, then its lowest fitting measurement.
+            .max_by(|(a, need_a), (b, need_b)| a.cmp(b).then_with(|| need_b.total_cmp(need_a)))
     }
 
     /// True when the engine can stream this model's experts within `cap_gib`.
@@ -88,6 +94,11 @@ impl Manifest {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
+        let measured_gib = |text: &str| {
+            text.parse::<f64>()
+                .ok()
+                .filter(|gib| gib.is_finite() && *gib > 0.0)
+        };
         let mut models: Vec<Model> = Vec::new();
         let mut keys: HashSet<&str> = HashSet::new();
         for (n, raw) in text.lines().enumerate() {
@@ -146,13 +157,17 @@ impl Manifest {
                         .split_whitespace()
                         .map(|entry| {
                             let (context, gib) = entry.split_once(':')?;
-                            Some((context.parse().ok()?, gib.parse().ok()?))
+                            let context = context.parse::<usize>().ok().filter(|n| *n > 0)?;
+                            Some((context, measured_gib(gib)?))
                         })
                         .collect::<Option<_>>()
-                        .ok_or_else(|| error("memory needs CONTEXT:GIB entries"))?
+                        .ok_or_else(|| error("memory needs positive CONTEXT:GIB entries"))?
                 }
                 "stream_gib" => {
-                    model.stream_gib = Some(value.parse().map_err(|_| error("stream_gib"))?)
+                    model.stream_gib = Some(
+                        measured_gib(value)
+                            .ok_or_else(|| error("stream_gib must be positive and finite"))?,
+                    )
                 }
                 "file" => {
                     let fields: Vec<_> = value.split_whitespace().collect();
@@ -622,10 +637,13 @@ pub fn list(manifest: &Manifest, root: &Path, device: &str, working_set: u64) ->
         let (kind, budget) = match m.kind {
             Kind::Main => {
                 let cap = budget_cap_gib(working_set);
-                let budget = match (m.fitting_context(cap), m.stream_gib) {
-                    (Some(context), None) => {
-                        let (_, need) = m.memory.iter().find(|(c, _)| *c == context).unwrap();
-                        format!("{need:.1} GiB (context {context})")
+                let budget = match (m.fitting_measurement(cap), m.stream_gib) {
+                    (Some((context, need)), None) => {
+                        // MEMORY_GIB accepts whole GiB; never round below the measured need.
+                        format!(
+                            "{:.0} GiB (context {context}, measured {need} GiB)",
+                            need.ceil()
+                        )
                     }
                     (None, _) if !m.memory.is_empty() && !m.streams_in(cap) => {
                         "too large for this Mac".to_string()

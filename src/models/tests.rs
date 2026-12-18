@@ -130,6 +130,36 @@ fn manifest_rejects_malformed_entries() {
 }
 
 #[test]
+fn manifest_requires_positive_finite_memory_measurements() {
+    let model = format!(
+        "[sample]\nkind = main\nsummary = test\nresident_bytes = 1\nfile = org/repo {} a.gguf 1 {}\n",
+        "a".repeat(40),
+        "b".repeat(64)
+    );
+    // Missing measurements are allowed; zero must not turn into a free recommendation.
+    assert!(Manifest::parse(&model).is_ok());
+    for bad in ["0", "-0", "-0.5", "NaN", "inf", "1e999"] {
+        for line in [
+            format!("memory = 512:1.25 1024:{bad}"),
+            format!("stream_gib = {bad}"),
+        ] {
+            let error = Manifest::parse(&format!("{model}{line}")).unwrap_err();
+            assert!(error.to_string().contains("line 6"), "{error}");
+        }
+    }
+    assert!(Manifest::parse(&format!("{model}memory = 0:1")).is_err());
+    let valid = Manifest::parse(&format!(
+        "{model}memory = 512:1.25 1024:2\nstream_gib = 0.5"
+    ))
+    .unwrap();
+    let sample = valid.get("sample").unwrap();
+    assert_eq!(sample.fitting_context(1), None);
+    assert_eq!(sample.fitting_context(2), Some(1024));
+    assert!(!sample.streams_in(0));
+    assert!(sample.streams_in(1));
+}
+
+#[test]
 fn recommendation_caps_at_working_set() {
     assert_eq!(
         recommend(40 * GIB, 72 * GIB),
@@ -147,6 +177,26 @@ fn recommendation_caps_at_working_set() {
             resident: false
         }
     );
+}
+
+#[test]
+fn list_recommends_whole_gib_for_measured_contexts() {
+    let manifest = Manifest::builtin().unwrap();
+    let root = temp("list-budgets");
+    for (cap, name, context, measured, budget) in [
+        (6, "qwen3-8b-q4_k_m", 2048, 5.8, 6),
+        (8, "qwen3-8b-q4_k_m", 8192, 7.5, 8),
+        (5, "gemma3-4b-it-qat-q4_0", 8192, 5.0, 5),
+    ] {
+        let table = list(&manifest, &root, "test", (cap + 4) * GIB).unwrap();
+        let row = table.lines().find(|line| line.starts_with(name)).unwrap();
+        let (_, recommendation) = row.split_once("missing").unwrap();
+        let value = recommendation.split_whitespace().next().unwrap();
+        assert_eq!(value.parse::<usize>(), Ok(budget), "{row}");
+        assert!(row.contains(&format!("context {context}")), "{row}");
+        assert!(row.contains(&format!("measured {measured} GiB")), "{row}");
+    }
+    fs::remove_dir(&root).unwrap();
 }
 
 #[test]
@@ -497,6 +547,26 @@ fn hf_spec_parses_repo_path_revision_and_shards() {
 }
 
 #[test]
+fn missing_hf_hint_preserves_revision() {
+    let root = temp("hf-hint");
+    for name in [
+        "hf:org/repo/model.gguf",
+        "hf:org/repo/sub/model.gguf@v1.0",
+        "hf:org/repo/m-00002-of-00003.gguf@release/stable",
+    ] {
+        let spec = hf::Spec::parse(name).unwrap().unwrap();
+        let error = spec.resolve(&root).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        let message = error.to_string();
+        assert!(
+            message.contains(&format!("run `ingot pull {name}`")),
+            "{message}"
+        );
+    }
+    fs::remove_dir(&root).unwrap();
+}
+
+#[test]
 fn hf_pull_downloads_verifies_and_resolves() {
     let m = manifest(&[("m", "f.gguf", b"x")]);
     let data: Vec<u8> = (0..50_000u32).map(|i| (i * 3) as u8).collect();
@@ -566,4 +636,34 @@ fn hf_pull_reports_missing_files_mismatches_and_http_errors() {
     assert!(err.to_string().contains("HTTP 404"), "{err}");
     let err = pull(&m, "hf:org/repo/f.gguf", &root, NO_SERVER).unwrap_err();
     assert!(err.to_string().contains("cannot list"), "{err}");
+}
+
+#[test]
+fn list_uses_the_fitting_measurement_for_repeated_contexts() {
+    let base = format!(
+        "[sample]\nkind = main\nsummary = test\nresident_bytes = 1\nfile = org/repo {} a.gguf 1 {}\n",
+        "a".repeat(40),
+        "b".repeat(64)
+    );
+    let root = temp("list-repeated-context");
+    for measurements in [
+        "4096:14.5 2048:4 4096:5.75",
+        "4096:5.75 4096:14.5 2048:4",
+        "4096:5.9 4096:5.75 2048:4",
+    ] {
+        let manifest = Manifest::parse(&format!("{base}memory = {measurements}")).unwrap();
+        let model = manifest.get("sample").unwrap();
+        assert_eq!(model.fitting_context(6), Some(4096));
+        assert_eq!(model.fitting_context(5), Some(2048));
+        let table = list(&manifest, &root, "test", 10 * GIB).unwrap();
+        let row = table
+            .lines()
+            .find(|line| line.starts_with("sample"))
+            .unwrap();
+        assert!(
+            row.contains("6 GiB (context 4096, measured 5.75 GiB)"),
+            "{row}"
+        );
+    }
+    fs::remove_dir(&root).unwrap();
 }

@@ -90,10 +90,15 @@ impl Spec {
         let paths = self.shard_paths();
         for p in &paths {
             if !self.local(root, p).is_file() {
+                let revision = if self.revision == DEFAULT_REVISION {
+                    String::new()
+                } else {
+                    format!("@{}", self.revision)
+                };
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
                     format!(
-                        "{} is not downloaded; run `ingot pull {PREFIX}{}/{}` or set INGOT_MODELS",
+                        "{} is not downloaded; run `ingot pull {PREFIX}{}/{}{revision}` or set INGOT_MODELS",
                         self.local(root, p).display(),
                         self.repo,
                         self.path

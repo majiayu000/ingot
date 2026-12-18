@@ -63,11 +63,21 @@ fn check_parameter(key: &str, value: &Value) -> Result<()> {
 impl Custom {
     pub fn from_json(value: &Value) -> Result<Self> {
         let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        let system = match value.get("system") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(system)) => system.clone(),
+            _ => return Err(invalid("custom model system must be a string")),
+        };
+        let parameters = match value.get("parameters") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(parameters)) => parameters.clone(),
+            _ => return Err(invalid("custom model parameters must be an object")),
+        };
         let custom = Self {
             name: text("name"),
             base: text("base"),
-            system: text("system"),
-            parameters: value["parameters"].as_object().cloned().unwrap_or_default(),
+            system,
+            parameters,
         };
         custom.check()?;
         Ok(custom)
@@ -87,6 +97,13 @@ impl Custom {
     }
 }
 
+fn decode_saved_model(bytes: &[u8], source: &Path) -> Result<Custom> {
+    let with_path =
+        |error: &dyn std::fmt::Display| invalid(format!("{}: {error}", source.display()));
+    let value = serde_json::from_slice(bytes).map_err(|e| with_path(&e))?;
+    Custom::from_json(&value).map_err(|e| with_path(&e))
+}
+
 pub fn list(root: &Path) -> Result<Vec<Custom>> {
     let entries = match fs::read_dir(root.join("custom")) {
         Ok(entries) => entries,
@@ -95,11 +112,10 @@ pub fn list(root: &Path) -> Result<Vec<Custom>> {
     };
     let mut models = Vec::new();
     for entry in entries {
-        let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "json") {
-            let value: Value = serde_json::from_slice(&fs::read(&path)?)
-                .map_err(|e| invalid(format!("{}: {e}", path.display())))?;
-            models.push(Custom::from_json(&value)?);
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "json") && !entry.file_type()?.is_dir() {
+            models.push(decode_saved_model(&fs::read(&path)?, &path)?);
         }
     }
     models.sort_by(|a, b| a.name.cmp(&b.name));
@@ -110,12 +126,9 @@ pub fn load(root: &Path, name: &str) -> Result<Option<Custom>> {
     if check_name(name).is_err() {
         return Ok(None);
     }
-    match fs::read(path(root, name)) {
-        Ok(bytes) => {
-            let value: Value = serde_json::from_slice(&bytes)
-                .map_err(|e| invalid(format!("custom model {name}: {e}")))?;
-            Custom::from_json(&value).map(Some)
-        }
+    let source = path(root, name);
+    match fs::read(&source) {
+        Ok(bytes) => decode_saved_model(&bytes, &source).map(Some),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -151,29 +164,37 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
         system: String::new(),
         parameters: Map::new(),
     };
-    let mut lines = text.lines();
+    let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
     while let Some(line) = lines.next() {
-        let line = line.trim();
+        let line = line.trim_start();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let quoted = rest.trim_start().strip_prefix("\"\"\"");
         let rest = rest.trim();
         // `"""` values may span lines.
-        let mut value = rest.to_owned();
-        if let Some(open) = rest.strip_prefix("\"\"\"") {
-            value = open.to_owned();
-            while !value.ends_with("\"\"\"") || (value.len() < 3) {
-                let next = lines
+        let value = if let Some(mut part) = quoted {
+            let mut value = String::new();
+            loop {
+                // Ignore whitespace after the closing delimiter, not inside the prompt.
+                if let Some(last) = part.trim_end().strip_suffix("\"\"\"") {
+                    value.push_str(last);
+                    break;
+                }
+                value.push_str(part);
+                value.push('\n');
+                part = lines
                     .next()
                     .ok_or_else(|| invalid("unterminated \"\"\" in Modelfile"))?;
-                value.push('\n');
-                value.push_str(next);
             }
-            value.truncate(value.len() - 3);
-        } else if let Some(inner) = rest.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
-            value = inner.to_owned();
-        }
+            value
+        } else {
+            rest.strip_prefix('"')
+                .and_then(|r| r.strip_suffix('"'))
+                .unwrap_or(rest)
+                .to_owned()
+        };
         match word.to_ascii_uppercase().as_str() {
             "FROM" => custom.base = value.strip_suffix(":latest").unwrap_or(&value).into(),
             "SYSTEM" => custom.system = value,
@@ -182,13 +203,21 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
                 let (key, raw) = rest
                     .split_once(char::is_whitespace)
                     .ok_or_else(|| invalid(format!("PARAMETER needs a value: {line}")))?;
-                let raw = raw.trim().trim_matches('"');
+                let raw = raw.trim();
                 if key == "stop" {
+                    let raw = raw
+                        .strip_prefix('"')
+                        .and_then(|value| value.strip_suffix('"'))
+                        .unwrap_or(raw);
                     let list = custom.parameters.entry("stop").or_insert_with(|| json!([]));
                     if let Value::Array(list) = list {
                         list.push(json!(raw));
                     }
                 } else {
+                    let raw = raw
+                        .strip_prefix('"')
+                        .and_then(|value| value.strip_suffix('"'))
+                        .unwrap_or(raw);
                     let number: Value = serde_json::from_str(raw)
                         .map_err(|_| invalid(format!("{key} must be a number")))?;
                     check_parameter(key, &number)?;
@@ -251,6 +280,27 @@ mod tests {
         assert!(parse_modelfile("FROM m\nPARAMETER nope 1").is_err());
     }
     #[test]
+    fn multiline_modelfile_closing_quotes_allow_trailing_whitespace() {
+        let parsed = parse_modelfile(
+            "FROM sample\r\nSYSTEM \"\"\"First  \r\n  second  \r\nlast  \"\"\"  \t\r\n\
+             PARAMETER temperature 0.25\r\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.system, "First  \n  second  \nlast  ");
+        assert_eq!(parsed.parameters["temperature"], 0.25);
+    }
+
+    #[test]
+    fn multiline_license_must_not_consume_the_following_system_prompt() {
+        let parsed = parse_modelfile(
+            "FROM sample\nLICENSE \"\"\"terms\napply\"\"\" \t\nSYSTEM \"\"\"Keep this\"\"\"",
+        )
+        .unwrap();
+        assert_eq!(parsed.system, "Keep this");
+        assert!(parse_modelfile("FROM sample\nSYSTEM \"\"\"one\n  two  ").is_err());
+    }
+
+    #[test]
     fn requests_take_defaults_only_where_unset() {
         let custom = Custom {
             name: "c".into(),
@@ -279,5 +329,48 @@ mod tests {
         for bad in ["", "../x", "a/b", ".hidden", "a b"] {
             assert!(check_name(bad).is_err(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod saved_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn saved_metadata_rejects_present_mistyped_optional_fields() {
+        for (field, bad) in [
+            ("system", json!(7)),
+            ("system", json!(["Be brief."])),
+            ("parameters", json!(false)),
+            ("parameters", json!([{"temperature": 0.2}])),
+        ] {
+            let mut value = json!({"name": "sample", "base": "local"});
+            value[field] = bad;
+            let error = Custom::from_json(&value).unwrap_err();
+            assert!(error.to_string().contains(field), "{error}");
+        }
+    }
+
+    #[test]
+    fn saved_metadata_retains_null_defaults_and_valid_round_trips() {
+        let minimal = json!({"name": "sample", "base": "local"});
+        let mut nullable = minimal.clone();
+        nullable["system"] = Value::Null;
+        nullable["parameters"] = Value::Null;
+        assert_eq!(
+            Custom::from_json(&minimal).unwrap(),
+            Custom::from_json(&nullable).unwrap()
+        );
+
+        let populated = json!({"name": "sample", "base": "local", "system": " Keep this\n ",
+            "parameters": {"temperature": 0.25, "stop": ["END"]}});
+        assert_eq!(Custom::from_json(&populated).unwrap().to_json(), populated);
+        let unknown = json!({"name": "sample", "base": "local", "parameters": {"nope": 1}});
+        assert!(
+            Custom::from_json(&unknown)
+                .unwrap_err()
+                .to_string()
+                .contains("nope")
+        );
     }
 }
