@@ -1,0 +1,95 @@
+"""Offline regressions for selection in the local complete-logit comparison CLI."""
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+TOOL = Path(__file__).resolve().parents[1] / "tools" / "check_native_regression.py"
+
+
+class NativeRegressionSelection(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.corpus = self.root / "corpus.json"
+        self.output = self.root / "report"
+        self.binary = self.root / "not-run"
+        self.binary.write_text("a synthetic stand-in; not executed\n")
+        self.argv = [str(TOOL), "--baseline", str(self.binary), "--candidate", str(self.binary),
+                     "--model", str(self.root / "model.gguf"), "--corpus", str(self.corpus),
+                     "--output", str(self.output), "--budget-gib", "4", "--prefix", "qwen"]
+
+    def reject(self, corpus, message, *, include_long=False):
+        self.corpus.write_text(json.dumps(corpus))
+        command = [sys.executable, *self.argv]
+        if include_long:
+            command.append("--long")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(message, result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_empty_corpus_fails_before_writing_output(self):
+        self.reject({}, "no runnable qwen cases")
+
+    def test_other_family_does_not_produce_empty_success(self):
+        self.reject({"glm-small": {"file": "not-read.u32", "tokens": 9}},
+                    "no runnable qwen cases", include_long=True)
+
+    def test_long_only_requires_explicit_flag(self):
+        self.reject({"qwen-sample-long": {"file": "not-read.u32", "tokens": 2112}},
+                    "pass --long")
+
+    def test_non_object_does_not_create_output_directory(self):
+        self.reject([], "corpus must be a JSON object")
+
+    def successful_run(self, name, *, include_long, count, expected_positions):
+        token_file = self.root / "tokens.u32"
+        token_file.write_bytes(struct.pack(f"<{count}I", *([7] * count)))
+        self.corpus.write_text(json.dumps({
+            "glm-ignored": {"file": "not-read.u32", "tokens": 9},
+            name: {"file": token_file.name, "tokens": count},
+        }))
+        spec = importlib.util.spec_from_file_location("native_regression", TOOL)
+        module = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(module)
+        calls = []
+
+        def synthetic_compare(command, **kwargs):
+            positions = list(map(int, command[-2].split(",")))
+            Path(command[-1]).write_bytes(b"".join(struct.pack("<ff", n, n + 0.25)
+                                                  for n in positions))
+            calls.append(positions)
+            return subprocess.CompletedProcess(command, 0)
+
+        args = [*self.argv, "--long"] if include_long else self.argv
+        with (patch.object(sys, "argv", args), patch.object(module.subprocess, "run", synthetic_compare),
+              contextlib.redirect_stdout(io.StringIO())):
+            module.main()
+        report = json.loads((self.output / "report.json").read_text())
+        self.assertEqual([r["case"] for r in report["runs"]], [name])
+        row = report["runs"][0]
+        self.assertTrue(row["bitwise_identical"])
+        self.assertEqual(row["checkpoints"], expected_positions)
+        self.assertEqual(calls[:2], [expected_positions, expected_positions])
+        self.assertEqual(len(calls), 2 if include_long else 3)
+        self.assertEqual("grouped" in row, not include_long)
+
+    def test_ordinary_cases_still_report_and_compare_grouped_output(self):
+        self.successful_run("qwen-small", include_long=False, count=9,
+                            expected_positions=list(range(1, 10)))
+
+    def test_long_flag_runs_matching_long_cases(self):
+        self.successful_run("qwen-sample-long", include_long=True, count=2112,
+                            expected_positions=[1, 8, 64, 256, 512, 1024, 2047, 2048, 2052, 2055, 2112])
+
+
+if __name__ == "__main__":
+    unittest.main()

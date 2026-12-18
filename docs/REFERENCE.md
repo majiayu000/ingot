@@ -320,6 +320,8 @@ and `PARAMETER` take effect and `LICENSE` is ignored; other Modelfile lines are
 errors. A request's own values win. The Anthropic endpoint uses the base model
 without the prompt and parameters.
 
+Ingot imports at most four `PARAMETER stop` sequences per Modelfile.
+
 A template with no system role, such as Phi-3's, gets the system text in the
 first user message.
 
@@ -457,7 +459,8 @@ ingot service uninstall
 It runs `ingot serve` without MODEL on 127.0.0.1 (`--port`, `--default`,
 `--keep-alive` and `--context` are passed on), starts at login, restarts after
 a crash and logs to `~/Library/Logs/ingot/serve.log`. `INGOT_MODELS` is
-recorded when it is set. Install the binary first (`scripts/install.sh`) so the
+recorded when it is set; non-empty relative model paths are resolved from the directory
+where you run the install command. Install the binary first (`scripts/install.sh`) so the
 agent does not point into `target/`. `uninstall` unloads and removes the agent
 and keeps the logs.
 
@@ -545,6 +548,9 @@ supports, so a pulled GGUF of another architecture is rejected when loaded.
 
 `models` reads the Metal device's `recommendedMaxWorkingSetSize` and
 recommends "resident weights + 4 GiB", capped at the working set minus 4 GiB.
+For models without expert streaming, the table shows the measured memory for
+the longest fitting context and rounds the recommended `MEMORY_GIB` up to a
+whole number of GiB, as required by the CLI.
 Resident weights exclude Qwen's `per_layer_token_embd`, which is mmap-read by
 row. When not all experts fit, the model is marked as SSD expert streaming:
 dense weights stay resident and routed experts are read from SSD through fixed
