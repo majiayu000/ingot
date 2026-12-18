@@ -54,7 +54,8 @@ CONTEXT defaults to 8192 tokens; MEMORY_GIB defaults to an automatic budget.
 An already downloaded MTP draft is used automatically for greedy decoding.
 --no-draft disables it; --draft-model PATH selects a draft explicitly.
 --draft-tokens accepts 1, 2 or 3; --draft-vocab accepts a token-ID file.
---prefix-cache reuses the KV state of a shared prompt prefix.";
+--prefix-cache reuses the KV state of a shared prompt prefix.
+Use -- to treat all later arguments as positional (for example, an option-like prompt).";
 
 const DEV_HELP: &str =
     "ingot dev: validation and debugging commands. MODEL is the first GGUF shard.
