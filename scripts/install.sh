@@ -47,13 +47,11 @@ bindir="${prefix%/}/bin"
 [ "$(uname -m)" = arm64 ] || fail "ingot needs an Apple Silicon Mac (found $(uname -m)); under Rosetta, use a native arm64 terminal"
 macos="$(sw_vers -productVersion)"
 [ "${macos%%.*}" -ge 15 ] || fail "ingot needs macOS 15 or later (Metal residency sets); this is macOS $macos"
-if [ -z "$binary" ]; then
+if [ "$build" -eq 1 ]; then
   xcode-select -p >/dev/null 2>&1 \
     || fail "Xcode Command Line Tools are missing; run \`xcode-select --install\`, finish the installer, then rerun this script"
-  if [ "$build" -eq 1 ]; then
-    command -v cargo >/dev/null 2>&1 \
-      || fail "cargo not found; install Rust from https://rustup.rs (1.88 or later), open a new terminal and rerun"
-  fi
+  command -v cargo >/dev/null 2>&1 \
+    || fail "cargo not found; install Rust from https://rustup.rs (1.88 or later), open a new terminal and rerun"
 fi
 echo "macOS $macos on $(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo arm64)"
 
@@ -79,6 +77,17 @@ if [ "$dry_run" -eq 0 ]; then
   "$target" --version
 fi
 
+# Only a standalone export counts, not a commented example or part of another command.
+has_path_export() {
+  local entry
+  while IFS= read -r entry || [[ -n "$entry" ]]; do
+    if [[ $entry =~ ^[[:space:]]*"$1"([[:space:]]+(#.*)?)?$ ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # PATH.
 case ":$PATH:" in
   *":$bindir:"*) on_path=1 ;;
@@ -88,7 +97,7 @@ if [ "$on_path" -eq 0 ]; then
   rc="$HOME/.zshrc"
   line="export PATH=\"$bindir:\$PATH\""
   if [ "$yes" -eq 1 ]; then
-    if grep -qsF "$line" "$rc"; then
+    if [ -f "$rc" ] && has_path_export "$line" < "$rc"; then
       echo "$rc already adds $bindir to PATH; open a new terminal"
     else
       echo "+ append to $rc: $line"
