@@ -127,3 +127,144 @@ fn serve_refuses_a_network_host_without_an_api_key() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("thinking level"));
 }
+#[test]
+fn service_dry_run_resolves_relative_model_dir_from_caller_directory() {
+    let home = std::env::temp_dir().join(format!("ingot-service-models-{}", std::process::id()));
+    std::fs::create_dir(&home).unwrap();
+    let cwd = home.join("workspace");
+    std::fs::create_dir(&cwd).unwrap();
+    let cwd = cwd.canonicalize().unwrap();
+    let relative = "本地 Models & Notes";
+    let out = Command::new(env!("CARGO_BIN_EXE_ingot"))
+        .args(["service", "install", "--dry-run"])
+        .current_dir(&cwd)
+        .env("HOME", &home)
+        .env("INGOT_MODELS", relative)
+        .output()
+        .unwrap();
+    let created_library = home.join("Library").exists();
+    let created_models = cwd.join(relative).exists();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let dir = cwd.join(relative);
+    let xml = dir.display().to_string().replace('&', "&amp;");
+    assert!(
+        stdout.contains(&format!(
+            "<key>INGOT_MODELS</key>\n    <string>{xml}</string>"
+        )),
+        "{stdout}"
+    );
+    assert!(!created_library && !created_models);
+}
+
+#[test]
+fn service_dry_run_keeps_empty_model_dir_distinct_from_unset() {
+    let home =
+        std::env::temp_dir().join(format!("ingot-service-empty-models-{}", std::process::id()));
+    std::fs::create_dir(&home).unwrap();
+    let outputs = [Some(""), None].map(|models| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ingot"));
+        command
+            .args(["service", "install", "--dry-run"])
+            .current_dir(&home)
+            .env("HOME", &home);
+        if let Some(path) = models {
+            command.env("INGOT_MODELS", path);
+        } else {
+            command.env_remove("INGOT_MODELS");
+        }
+        command.output().unwrap()
+    });
+    let created_library = home.join("Library").exists();
+    std::fs::remove_dir_all(&home).unwrap();
+    for out in &outputs {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let empty = String::from_utf8_lossy(&outputs[0].stdout);
+    assert!(
+        empty.contains("<key>INGOT_MODELS</key>\n    <string></string>"),
+        "{empty}"
+    );
+    assert!(!String::from_utf8_lossy(&outputs[1].stdout).contains("<key>INGOT_MODELS</key>"));
+    assert!(!created_library);
+}
+
+#[cfg(unix)]
+fn run_non_utf8_command(prefix: &[&str]) -> Output {
+    use std::os::unix::ffi::OsStrExt;
+
+    Command::new(env!("CARGO_BIN_EXE_ingot"))
+        .args(prefix)
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .env("INGOT_MODELS", "/dev/null/models")
+        .env("HF_ENDPOINT", "http://127.0.0.1:9")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_top_level_command_is_not_empty_invocation() {
+    let out = run_non_utf8_command(&[]);
+    assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("command must be UTF-8"));
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_dev_command_is_not_empty_invocation() {
+    let help = run(&["dev"], "");
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("ingot dev tokenize"));
+
+    let out = run_non_utf8_command(&["dev"]);
+    assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("dev command must be UTF-8"));
+}
+
+#[test]
+fn generate_accepts_option_like_prompts_after_separator() {
+    for prompt in ["--unknown", "--no-draft", "--"] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-inexistent.gguf",
+                "--",
+                prompt,
+                "1",
+                "not-a-context",
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            stderr.contains("CONTEXT must be an integer"),
+            "{prompt}: {stderr}"
+        );
+    }
+    let out = run(
+        &[
+            "generate",
+            "synthetic-inexistent.gguf",
+            "--unknown",
+            "1",
+            "not-a-context",
+        ],
+        "",
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown option --unknown"));
+}

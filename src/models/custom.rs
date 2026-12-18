@@ -14,6 +14,8 @@ pub struct Custom {
     pub parameters: Map<String, Value>,
 }
 
+const MAX_STOP_SEQUENCES: usize = 4;
+
 const NUMBERS: [&str; 7] = [
     "temperature",
     "top_p",
@@ -46,9 +48,18 @@ pub fn check_name(name: &str) -> Result<()> {
 
 fn check_parameter(key: &str, value: &Value) -> Result<()> {
     let valid = match key {
-        "stop" => value
-            .as_array()
-            .is_some_and(|list| list.len() <= 4 && list.iter().all(Value::is_string)),
+        "stop" => {
+            if let Some(list) = value.as_array() {
+                if list.len() > MAX_STOP_SEQUENCES {
+                    return Err(invalid(format!(
+                        "invalid value for stop: Ingot supports at most {MAX_STOP_SEQUENCES} stop sequences"
+                    )));
+                }
+                list.iter().all(Value::is_string)
+            } else {
+                false
+            }
+        }
         "seed" => value.is_i64() || value.is_u64(),
         key if NUMBERS.contains(&key) => value.is_number(),
         _ => return Err(invalid(format!("unsupported parameter {key}"))),
@@ -97,6 +108,13 @@ impl Custom {
     }
 }
 
+fn decode_saved_model(bytes: &[u8], source: &Path) -> Result<Custom> {
+    let with_path =
+        |error: &dyn std::fmt::Display| invalid(format!("{}: {error}", source.display()));
+    let value = serde_json::from_slice(bytes).map_err(|e| with_path(&e))?;
+    Custom::from_json(&value).map_err(|e| with_path(&e))
+}
+
 pub fn list(root: &Path) -> Result<Vec<Custom>> {
     let entries = match fs::read_dir(root.join("custom")) {
         Ok(entries) => entries,
@@ -108,9 +126,7 @@ pub fn list(root: &Path) -> Result<Vec<Custom>> {
         let entry = entry?;
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "json") && !entry.file_type()?.is_dir() {
-            let value: Value = serde_json::from_slice(&fs::read(&path)?)
-                .map_err(|e| invalid(format!("{}: {e}", path.display())))?;
-            models.push(Custom::from_json(&value)?);
+            models.push(decode_saved_model(&fs::read(&path)?, &path)?);
         }
     }
     models.sort_by(|a, b| a.name.cmp(&b.name));
@@ -121,12 +137,9 @@ pub fn load(root: &Path, name: &str) -> Result<Option<Custom>> {
     if check_name(name).is_err() {
         return Ok(None);
     }
-    match fs::read(path(root, name)) {
-        Ok(bytes) => {
-            let value: Value = serde_json::from_slice(&bytes)
-                .map_err(|e| invalid(format!("custom model {name}: {e}")))?;
-            Custom::from_json(&value).map(Some)
-        }
+    let source = path(root, name);
+    match fs::read(&source) {
+        Ok(bytes) => decode_saved_model(&bytes, &source).map(Some),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -229,6 +242,9 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
     }
     if custom.base.is_empty() {
         return Err(invalid("Modelfile needs a FROM line"));
+    }
+    if let Some(stop) = custom.parameters.get("stop") {
+        check_parameter("stop", stop)?;
     }
     Ok(custom)
 }
