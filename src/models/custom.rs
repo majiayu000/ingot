@@ -232,6 +232,9 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
     if custom.base.is_empty() {
         return Err(invalid("Modelfile needs a FROM line"));
     }
+    if let Some(stop) = custom.parameters.get("stop") {
+        check_parameter("stop", stop)?;
+    }
     Ok(custom)
 }
 
