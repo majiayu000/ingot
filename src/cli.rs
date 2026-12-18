@@ -27,19 +27,25 @@ impl Options {
     /// Parse `MODEL EXTRA... [CONTEXT [MEMORY_GIB]]` plus `--flag value` options.
     /// Only the draft flags, `--no-draft`, `--prefix-cache` and the caller's
     /// `flags` are accepted. MODEL may be a manifest name; its MTP draft is used
-    /// when present unless `--no-draft` or `--draft-model` is given.
+    /// when present unless `--no-draft` or `--draft-model` is given. Everything
+    /// after a standalone `--` is positional.
     pub fn parse(args: &[OsString], flags: &[&str], extra: usize, usage: &str) -> Result<Self> {
         let mut positional = vec![];
         let mut values = HashMap::new();
         let mut prefix_cache = false;
         let mut no_draft = false;
+        let mut positional_only = false;
         let mut i = 0;
         while i < args.len() {
             let arg = args[i]
                 .to_str()
                 .ok_or_else(|| invalid("arguments must be UTF-8"))?;
             i += 1;
-            if arg == "--prefix-cache" {
+            if positional_only {
+                positional.push(arg.to_owned());
+            } else if arg == "--" {
+                positional_only = true;
+            } else if arg == "--prefix-cache" {
                 prefix_cache = true;
             } else if arg == "--no-draft" {
                 no_draft = true;

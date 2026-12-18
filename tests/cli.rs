@@ -233,3 +233,38 @@ fn non_utf8_dev_command_is_not_empty_invocation() {
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("dev command must be UTF-8"));
 }
+
+#[test]
+fn generate_accepts_option_like_prompts_after_separator() {
+    for prompt in ["--unknown", "--no-draft", "--"] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-inexistent.gguf",
+                "--",
+                prompt,
+                "1",
+                "not-a-context",
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            stderr.contains("CONTEXT must be an integer"),
+            "{prompt}: {stderr}"
+        );
+    }
+    let out = run(
+        &[
+            "generate",
+            "synthetic-inexistent.gguf",
+            "--unknown",
+            "1",
+            "not-a-context",
+        ],
+        "",
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown option --unknown"));
+}
