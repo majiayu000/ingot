@@ -9,7 +9,11 @@ fn modelfile_rejects_more_stops_than_a_custom_model_accepts() {
     assert_eq!(four.parameters["stop"], json!(["A", "B", "C", "D"]));
 
     let error = parse_modelfile(&format!("{text}PARAMETER stop E\n")).unwrap_err();
-    assert!(error.to_string().contains("invalid value for stop"));
+    assert!(
+        error
+            .to_string()
+            .contains("Ingot supports at most 4 stop sequences")
+    );
 }
 
 #[test]

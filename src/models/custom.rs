@@ -14,6 +14,8 @@ pub struct Custom {
     pub parameters: Map<String, Value>,
 }
 
+const MAX_STOP_SEQUENCES: usize = 4;
+
 const NUMBERS: [&str; 7] = [
     "temperature",
     "top_p",
@@ -46,9 +48,18 @@ pub fn check_name(name: &str) -> Result<()> {
 
 fn check_parameter(key: &str, value: &Value) -> Result<()> {
     let valid = match key {
-        "stop" => value
-            .as_array()
-            .is_some_and(|list| list.len() <= 4 && list.iter().all(Value::is_string)),
+        "stop" => {
+            if let Some(list) = value.as_array() {
+                if list.len() > MAX_STOP_SEQUENCES {
+                    return Err(invalid(format!(
+                        "invalid value for stop: Ingot supports at most {MAX_STOP_SEQUENCES} stop sequences"
+                    )));
+                }
+                list.iter().all(Value::is_string)
+            } else {
+                false
+            }
+        }
         "seed" => value.is_i64() || value.is_u64(),
         key if NUMBERS.contains(&key) => value.is_number(),
         _ => return Err(invalid(format!("unsupported parameter {key}"))),
