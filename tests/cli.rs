@@ -197,3 +197,39 @@ fn service_dry_run_keeps_empty_model_dir_distinct_from_unset() {
     assert!(!String::from_utf8_lossy(&outputs[1].stdout).contains("<key>INGOT_MODELS</key>"));
     assert!(!created_library);
 }
+
+#[cfg(unix)]
+fn run_non_utf8_command(prefix: &[&str]) -> Output {
+    use std::os::unix::ffi::OsStrExt;
+
+    Command::new(env!("CARGO_BIN_EXE_ingot"))
+        .args(prefix)
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .env("INGOT_MODELS", "/dev/null/models")
+        .env("HF_ENDPOINT", "http://127.0.0.1:9")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_top_level_command_is_not_empty_invocation() {
+    let out = run_non_utf8_command(&[]);
+    assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("command must be UTF-8"));
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_dev_command_is_not_empty_invocation() {
+    let help = run(&["dev"], "");
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("ingot dev tokenize"));
+
+    let out = run_non_utf8_command(&["dev"]);
+    assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("dev command must be UTF-8"));
+}

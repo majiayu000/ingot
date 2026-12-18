@@ -70,7 +70,11 @@ MEMORY_GIB defaults to 32. Output files must not exist.";
 
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    match args.first().and_then(|a| a.to_str()) {
+    let command = args
+        .first()
+        .map(|arg| arg.to_str().ok_or_else(|| invalid("command must be UTF-8")))
+        .transpose()?;
+    match command {
         None if std::io::stdin().is_terminal() => ingot::onboarding::main(&[]),
         None | Some("--help" | "-h" | "help") => {
             println!("{HELP}");
@@ -135,7 +139,14 @@ fn generate(args: &[OsString]) -> Result<()> {
 }
 
 fn dev(args: &[OsString]) -> Result<()> {
-    match args.first().and_then(|a| a.to_str()) {
+    let command = args
+        .first()
+        .map(|arg| {
+            arg.to_str()
+                .ok_or_else(|| invalid("dev command must be UTF-8"))
+        })
+        .transpose()?;
+    match command {
         Some("tokenize") => tokenize(args),
         Some("dequant") => dequant(args),
         Some("logits" | "trace") => logits(args),
