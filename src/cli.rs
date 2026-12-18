@@ -89,6 +89,19 @@ impl Options {
         if no_draft && draft_model.is_some() {
             return Err(invalid("--no-draft conflicts with --draft-model"));
         }
+        let to_budget = |gib: usize| {
+            gib.checked_mul(1024 * 1024 * 1024)
+                .ok_or_else(|| invalid("memory budget overflow"))
+        };
+        let explicit_budget = positional
+            .get(2 + extra)
+            .map(|value| {
+                let gib = value
+                    .parse()
+                    .map_err(|_| invalid("MEMORY_GIB must be an integer"))?;
+                to_budget(gib)
+            })
+            .transpose()?;
         let manifest = models::Manifest::builtin()?;
         let resolved = models::resolve(&manifest, &positional[0], &models::default_dir()?)?;
         options.model = resolved.model;
@@ -117,18 +130,13 @@ impl Options {
             max_tokens: draft_tokens.unwrap_or(3),
             vocabulary: draft_vocab.map(Into::into),
         });
-        let gib: usize = match positional.get(2 + extra) {
-            Some(v) => v
-                .parse()
-                .map_err(|_| invalid("MEMORY_GIB must be an integer"))?,
-            None => models::auto_budget_gib(
+        options.budget = match explicit_budget {
+            Some(budget) => budget,
+            None => to_budget(models::auto_budget_gib(
                 &options.model,
                 options.draft.as_ref().map(|d| d.model.as_path()),
-            )?,
+            )?)?,
         };
-        options.budget = gib
-            .checked_mul(1024 * 1024 * 1024)
-            .ok_or_else(|| invalid("memory budget overflow"))?;
         Ok(options)
     }
     pub fn get<T: FromStr>(&self, flag: &str) -> Result<Option<T>> {
