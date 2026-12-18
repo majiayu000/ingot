@@ -50,6 +50,32 @@ fn parses_chat_request() {
     assert_eq!(r.max_tokens, None);
 }
 #[test]
+fn keep_alive_validates_signed_durations() {
+    let request = |keep: Value| {
+        let body = json!({"messages":[{"role":"user","content":"hi"}],"keep_alive":keep});
+        chat(&body.to_string())
+    };
+    for bad in ["-", "--1", "-later", "-1day", "-18446744073709551615h"] {
+        let error = request(json!(bad)).unwrap_err();
+        assert_eq!((error.status, error.param), (400, Some("keep_alive")));
+    }
+    for forever in [json!(-1), json!(-0.5), json!("-5m"), json!("-1")] {
+        assert_eq!(request(forever).unwrap().keep_alive, Some(None));
+    }
+    for zero in [json!(0), json!(-0.0), json!("-0"), json!("-0h")] {
+        assert_eq!(
+            request(zero).unwrap().keep_alive,
+            Some(Some(Duration::ZERO))
+        );
+    }
+    assert_eq!(
+        request(json!("5m")).unwrap().keep_alive,
+        Some(Some(Duration::from_secs(300)))
+    );
+    assert_eq!(request(Value::Null).unwrap().keep_alive, None);
+}
+
+#[test]
 fn parses_completion_request() {
     let r = completion(r#"{"prompt":"Once","stop":["a","b"],"echo":false}"#).unwrap();
     assert_eq!(r.prompt, Prompt::Text("Once".into()));

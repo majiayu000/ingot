@@ -293,16 +293,22 @@ pub(crate) fn parse_request(body: &[u8], chat: bool, model_id: &str) -> Result<R
 pub(crate) fn keep_alive(value: &Value) -> Result<Option<Duration>, ApiError> {
     let p = Some("keep_alive");
     let text = match value {
+        Value::Number(n) if n.as_f64().is_some_and(|v| v < 0.) => return Ok(None),
+        Value::Number(n) if n.as_f64() == Some(0.) => return Ok(Some(Duration::ZERO)),
         Value::Number(n) => n.to_string(),
         Value::String(s) => s.clone(),
         _ => return Err(bad("keep_alive must be a number or a duration", p)),
     };
-    if text.starts_with('-') {
-        return Ok(None);
-    }
-    crate::server::worker::duration(&text)
-        .map(Some)
-        .map_err(|e| bad(e.to_string(), p))
+    // A minus sign alone does not make an invalid duration a request
+    // to keep a model resident. Signed zero still means unload.
+    let magnitude = text.strip_prefix('-');
+    let duration = crate::server::worker::duration(magnitude.unwrap_or(&text)).map_err(|_| {
+        bad(
+            "invalid keep_alive: use seconds or a duration with s, m or h",
+            p,
+        )
+    })?;
+    Ok((magnitude.is_none() || duration.is_zero()).then_some(duration))
 }
 
 /// `reasoning_effort` (none, minimal, low, medium, high, xhigh) and
