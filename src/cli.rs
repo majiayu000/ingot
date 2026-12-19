@@ -58,13 +58,15 @@ impl Options {
                 }
                 let value = args
                     .get(i)
-                    .and_then(|v| v.to_str())
-                    .filter(|v| {
-                        !shared_value_option(arg)
-                            || (!matches!(*v, "--" | "--prefix-cache" | "--no-draft")
-                                && !takes_value(v))
-                    })
-                    .ok_or_else(|| invalid(format!("{arg} requires a value")))?;
+                    .ok_or_else(|| invalid(format!("{arg} requires a value")))?
+                    .to_str()
+                    .ok_or_else(|| invalid("arguments must be UTF-8"))?;
+                if shared_value_option(arg)
+                    && (matches!(value, "--" | "--prefix-cache" | "--no-draft")
+                        || takes_value(value))
+                {
+                    return Err(invalid(format!("{arg} requires a value")));
+                }
                 i += 1;
                 if values.insert(arg.to_owned(), value.to_owned()).is_some() {
                     return Err(invalid(format!("{arg} given more than once")));
