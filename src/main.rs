@@ -57,6 +57,13 @@ An already downloaded MTP draft is used automatically for greedy decoding.
 --prefix-cache reuses the KV state of a shared prompt prefix.
 Use -- to treat all later arguments as positional (for example, an option-like prompt).";
 
+const TOKENIZE_USAGE: &str = "usage: ingot dev tokenize MODEL TEXT [--special]";
+const DEQUANT_USAGE: &str = "usage: ingot dev dequant MODEL TENSOR ROW OUTPUT";
+const LOGITS_USAGE: &str = "usage: ingot dev logits MODEL TOKENS_FILE OUTPUT CONTEXT [MEMORY_GIB]";
+const TRACE_USAGE: &str =
+    "usage: ingot dev trace MODEL TOKENS_FILE OUTPUT CONTEXT POSITION TRACE_DIR [MEMORY_GIB]";
+const MOE_LAYER_USAGE: &str = "usage: ingot dev moe-layer MODEL LAYER INPUT.f32 OUTPUT.f32";
+
 const DEV_HELP: &str =
     "ingot dev: validation and debugging commands. MODEL is the first GGUF shard.
 
@@ -147,6 +154,20 @@ fn dev(args: &[OsString]) -> Result<()> {
                 .ok_or_else(|| invalid("dev command must be UTF-8"))
         })
         .transpose()?;
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        let usage = match command {
+            Some("tokenize") => Some(TOKENIZE_USAGE),
+            Some("dequant") => Some(DEQUANT_USAGE),
+            Some("logits") => Some(LOGITS_USAGE),
+            Some("trace") => Some(TRACE_USAGE),
+            Some("moe-layer") => Some(MOE_LAYER_USAGE),
+            _ => None,
+        };
+        if let Some(usage) = usage {
+            println!("{usage}");
+            return Ok(());
+        }
+    }
     match command {
         Some("tokenize") => tokenize(args),
         Some("dequant") => dequant(args),
@@ -164,7 +185,7 @@ fn dev(args: &[OsString]) -> Result<()> {
 
 fn dequant(args: &[OsString]) -> Result<()> {
     if args.len() != 5 {
-        return Err(invalid("usage: ingot dev dequant MODEL TENSOR ROW OUTPUT"));
+        return Err(invalid(DEQUANT_USAGE));
     }
     let mut model = Gguf::open(Path::new(&args[1]))?;
     let row: usize = args[3]
@@ -191,7 +212,7 @@ fn dequant(args: &[OsString]) -> Result<()> {
 
 fn tokenize(args: &[OsString]) -> Result<()> {
     if args.len() < 3 || args.len() > 4 || args.get(3).is_some_and(|a| a != "--special") {
-        return Err(invalid("usage: ingot dev tokenize MODEL TEXT [--special]"));
+        return Err(invalid(TOKENIZE_USAGE));
     }
     let model = Gguf::open(Path::new(&args[1]))?;
     let tokenizer = ingot::tokenizer::Tokenizer::from_gguf(&model)?;
@@ -206,9 +227,7 @@ fn tokenize(args: &[OsString]) -> Result<()> {
 fn logits(args: &[OsString]) -> Result<()> {
     let trace = args[0] == "trace";
     if trace && args.len() != 7 && args.len() != 8 || !trace && args.len() != 5 && args.len() != 6 {
-        return Err(invalid(
-            "usage: ingot dev logits MODEL TOKENS_FILE OUTPUT CONTEXT [MEMORY_GIB] | dev trace MODEL TOKENS_FILE OUTPUT CONTEXT POSITION TRACE_DIR [MEMORY_GIB]",
-        ));
+        return Err(invalid(if trace { TRACE_USAGE } else { LOGITS_USAGE }));
     }
     let context = args[4]
         .to_str()
@@ -266,9 +285,7 @@ fn logits(args: &[OsString]) -> Result<()> {
 
 fn moe_layer(args: &[OsString]) -> Result<()> {
     if args.len() != 5 {
-        return Err(invalid(
-            "usage: ingot dev moe-layer MODEL.gguf LAYER INPUT.f32 OUTPUT.f32",
-        ));
+        return Err(invalid(MOE_LAYER_USAGE));
     }
     let layer: usize = args[2]
         .to_str()
