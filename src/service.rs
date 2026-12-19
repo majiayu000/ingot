@@ -283,6 +283,12 @@ fn logs(args: &[OsString]) -> Result<()> {
 
 pub fn main(args: &[OsString]) -> Result<()> {
     match args.first().and_then(|a| a.to_str()) {
+        Some("install" | "uninstall" | "status" | "logs")
+            if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") =>
+        {
+            println!("{USAGE}");
+            Ok(())
+        }
         Some("install") => install(&args[1..]),
         Some("uninstall") => uninstall(&args[1..]),
         Some("status") if args.len() == 1 => status(),
