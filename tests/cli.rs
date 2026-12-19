@@ -432,7 +432,12 @@ fn generate_distinguishes_non_utf8_values_from_missing_values() {
 
 #[test]
 fn launch_requires_an_explicit_name_after_model() {
-    for tail in [vec![], vec![""], vec!["--dry-run"], vec!["--context", "4096"]] {
+    for tail in [
+        vec![],
+        vec![""],
+        vec!["--dry-run"],
+        vec!["--context", "4096"],
+    ] {
         let mut args = vec!["launch", "claude", "--model"];
         args.extend(tail);
         let out = run(&args, "");
