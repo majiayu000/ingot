@@ -401,3 +401,31 @@ fn chat_keeps_option_like_system_text() {
     assert!(stderr.contains("/dev/null/models"), "{stderr}");
     assert!(!stderr.contains("requires a value"), "{stderr}");
 }
+
+#[test]
+fn generate_distinguishes_non_utf8_values_from_missing_values() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    for flag in ["--draft-model", "--mmproj"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ingot"))
+            .args(["generate", "synthetic-model", "hello", "1", flag])
+            .arg(OsStr::from_bytes(b"broken-\xff"))
+            .env("INGOT_MODELS", "/dev/null/models")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{flag}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("arguments must be UTF-8"),
+            "{flag}: {stderr}"
+        );
+        let missing = run(&["generate", "synthetic-model", "hello", "1", flag], "");
+        assert!(!missing.status.success(), "{flag}");
+        let stderr = String::from_utf8_lossy(&missing.stderr);
+        assert!(
+            stderr.contains(&format!("{flag} requires a value")),
+            "{flag}: {stderr}"
+        );
+    }
+}
