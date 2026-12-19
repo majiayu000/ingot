@@ -657,10 +657,11 @@ impl Matcher {
         let Node::Object { props, .. } = &g.nodes[self.top().node as usize] else {
             return false;
         };
-        if b == b'"' {
-            let Some(i) = bits(cand).find(|&i| props[i].0.len() == pos as usize) else {
-                return false;
-            };
+        // Property names are stored JSON-escaped. An embedded escaped quote
+        // must match the next key byte, not prematurely close the name.
+        if b == b'"'
+            && let Some(i) = bits(cand).find(|&i| props[i].0.len() == pos as usize)
+        {
             let f = self.top();
             f.used |= 1 << i;
             f.value = props[i].1;

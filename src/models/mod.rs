@@ -698,7 +698,11 @@ pub fn cli(args: &[OsString]) -> Result<()> {
     let mut rest = args.iter().skip(1);
     while let Some(a) = rest.next() {
         if a == "--dir" {
-            dir = Some(PathBuf::from(rest.next().ok_or_else(|| invalid(usage))?));
+            let path = rest
+                .next()
+                .filter(|value| value.as_os_str() != "--dir")
+                .ok_or_else(|| invalid("--dir requires a path; use ./--dir for a literal path"))?;
+            dir = Some(PathBuf::from(path));
         } else {
             positional.push(a.to_str().ok_or_else(|| invalid(usage))?);
         }

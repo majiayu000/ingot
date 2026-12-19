@@ -197,3 +197,287 @@ fn service_dry_run_keeps_empty_model_dir_distinct_from_unset() {
     assert!(!String::from_utf8_lossy(&outputs[1].stdout).contains("<key>INGOT_MODELS</key>"));
     assert!(!created_library);
 }
+
+#[cfg(unix)]
+fn run_non_utf8_command(prefix: &[&str]) -> Output {
+    use std::os::unix::ffi::OsStrExt;
+
+    Command::new(env!("CARGO_BIN_EXE_ingot"))
+        .args(prefix)
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .env("INGOT_MODELS", "/dev/null/models")
+        .env("HF_ENDPOINT", "http://127.0.0.1:9")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_top_level_command_is_not_empty_invocation() {
+    let out = run_non_utf8_command(&[]);
+    assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("command must be UTF-8"));
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_dev_command_is_not_empty_invocation() {
+    let help = run(&["dev"], "");
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("ingot dev tokenize"));
+
+    let out = run_non_utf8_command(&["dev"]);
+    assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("dev command must be UTF-8"));
+}
+
+#[test]
+fn generate_accepts_option_like_prompts_after_separator() {
+    for prompt in ["--unknown", "--no-draft", "--"] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-inexistent.gguf",
+                "--",
+                prompt,
+                "1",
+                "not-a-context",
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            stderr.contains("CONTEXT must be an integer"),
+            "{prompt}: {stderr}"
+        );
+    }
+    let out = run(
+        &[
+            "generate",
+            "synthetic-inexistent.gguf",
+            "--unknown",
+            "1",
+            "not-a-context",
+        ],
+        "",
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown option --unknown"));
+}
+
+#[test]
+fn generate_validates_explicit_memory_before_model_resolution() {
+    let max = usize::MAX.to_string();
+    for (memory, expected) in [
+        ("not-memory", "MEMORY_GIB must be an integer"),
+        (max.as_str(), "memory budget overflow"),
+    ] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-model-xyz",
+                "hello",
+                "1",
+                "128",
+                memory,
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(stderr.contains(expected), "{memory}: {stderr}");
+    }
+
+    let out = run(
+        &[
+            "generate",
+            "synthetic-missing-model-xyz",
+            "hello",
+            "1",
+            "128",
+            "2",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("/dev/null/models"), "{stderr}");
+    assert!(!stderr.contains("MEMORY_GIB"), "{stderr}");
+}
+
+#[test]
+fn generate_reports_missing_option_values_before_consuming_flags() {
+    let mut mismatches = Vec::new();
+    for (option, next) in [
+        ("--draft-model", "--no-draft"),
+        ("--draft-vocab", "--mmproj"),
+        ("--mmproj", "--"),
+        ("--draft-tokens", "--draft-model"),
+        ("--mmproj", "--prefix-cache"),
+    ] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-model-xyz",
+                "hello",
+                "1",
+                "not-a-context",
+                option,
+                next,
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if out.status.success() || !stderr.contains(&format!("{option} requires a value")) {
+            mismatches.push(format!("{option} {next}: {stderr}"));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+fn generate_keeps_literal_option_values() {
+    for value in ["./--no-draft", "--literal-draft-file"] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-model-xyz",
+                "hello",
+                "1",
+                "--draft-model",
+                value,
+                "--draft-tokens",
+                "-1",
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            stderr.contains("invalid value for --draft-tokens: -1"),
+            "{value}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn generate_accepts_ordinary_draft_option_values() {
+    let out = run(
+        &[
+            "generate",
+            "synthetic-missing-model-xyz",
+            "hello",
+            "1",
+            "--draft-model",
+            "./--no-draft",
+            "--draft-tokens",
+            "3",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("/dev/null/models"), "{stderr}");
+    assert!(!stderr.contains("requires a value"), "{stderr}");
+}
+
+#[test]
+fn chat_keeps_option_like_system_text() {
+    let out = run(
+        &[
+            "chat",
+            "synthetic-missing-model-xyz",
+            "--system",
+            "--no-draft",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("/dev/null/models"), "{stderr}");
+    assert!(!stderr.contains("requires a value"), "{stderr}");
+}
+
+#[test]
+fn generate_distinguishes_non_utf8_values_from_missing_values() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    for flag in ["--draft-model", "--mmproj"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_ingot"))
+            .args(["generate", "synthetic-model", "hello", "1", flag])
+            .arg(OsStr::from_bytes(b"broken-\xff"))
+            .env("INGOT_MODELS", "/dev/null/models")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{flag}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("arguments must be UTF-8"),
+            "{flag}: {stderr}"
+        );
+        let missing = run(&["generate", "synthetic-model", "hello", "1", flag], "");
+        assert!(!missing.status.success(), "{flag}");
+        let stderr = String::from_utf8_lossy(&missing.stderr);
+        assert!(
+            stderr.contains(&format!("{flag} requires a value")),
+            "{flag}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn model_directory_option_reports_missing_path() {
+    for args in [&["models", "--dir"][..], &["pull", "--dir", "--dir"][..]] {
+        let result = run(args, "");
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("--dir requires a path"), "{stderr}");
+    }
+    let help = run(&["models", "--help"], "");
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("[--dir PATH]"));
+}
+
+#[test]
+fn model_directory_option_preserves_qualified_literal_path() {
+    let result = run(&["pull", "synthetic-unknown-model", "--dir", "./--dir"], "");
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("unknown model synthetic-unknown-model"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn generate_rejects_zero_context_before_model_resolution() {
+    for (context, expected) in [
+        ("0", "CONTEXT must be greater than zero"),
+        ("invalid", "CONTEXT must be an integer"),
+        ("1", "/dev/null/models"),
+    ] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-context-model",
+                "hello",
+                "1",
+                context,
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(stderr.contains(expected), "{context}: {stderr}");
+        if context == "1" {
+            assert!(!stderr.contains("CONTEXT must"), "{stderr}");
+        }
+    }
+}
