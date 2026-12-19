@@ -1,5 +1,6 @@
 //! `ingot service`: a per-user launchd agent that keeps `ingot serve`
 //! running on 127.0.0.1 with logs under `~/Library/Logs/ingot/`.
+use crate::server::worker;
 use crate::{Result, invalid};
 use std::ffi::OsString;
 use std::fs;
@@ -140,6 +141,13 @@ fn flags(args: &[OsString], allowed: &[&str]) -> Result<(Vec<String>, bool)> {
 
 fn install(args: &[OsString]) -> Result<()> {
     let (serve_args, dry_run) = flags(args, &SERVE_FLAGS)?;
+    // Validate forwarded arguments as serve would, before writing or loading an agent.
+    let parsed = worker::Args::split(&serve_args.iter().map(OsString::from).collect::<Vec<_>>())?;
+    parsed.get::<u16>("--port")?;
+    parsed.get::<usize>("--context")?;
+    if let Some(duration) = parsed.string("--keep-alive") {
+        worker::duration(duration)?;
+    }
     let paths = paths()?;
     let program = std::env::current_exe()?.canonicalize()?;
     if program.components().any(|c| c.as_os_str() == "target") {

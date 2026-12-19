@@ -54,7 +54,8 @@ CONTEXT defaults to 8192 tokens; MEMORY_GIB defaults to an automatic budget.
 An already downloaded MTP draft is used automatically for greedy decoding.
 --no-draft disables it; --draft-model PATH selects a draft explicitly.
 --draft-tokens accepts 1, 2 or 3; --draft-vocab accepts a token-ID file.
---prefix-cache reuses the KV state of a shared prompt prefix.";
+--prefix-cache reuses the KV state of a shared prompt prefix.
+Use -- to treat all later arguments as positional (for example, an option-like prompt).";
 
 const DEV_HELP: &str =
     "ingot dev: validation and debugging commands. MODEL is the first GGUF shard.
@@ -70,7 +71,11 @@ MEMORY_GIB defaults to 32. Output files must not exist.";
 
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    match args.first().and_then(|a| a.to_str()) {
+    let command = args
+        .first()
+        .map(|arg| arg.to_str().ok_or_else(|| invalid("command must be UTF-8")))
+        .transpose()?;
+    match command {
         None if std::io::stdin().is_terminal() => ingot::onboarding::main(&[]),
         None | Some("--help" | "-h" | "help") => {
             println!("{HELP}");
@@ -135,7 +140,14 @@ fn generate(args: &[OsString]) -> Result<()> {
 }
 
 fn dev(args: &[OsString]) -> Result<()> {
-    match args.first().and_then(|a| a.to_str()) {
+    let command = args
+        .first()
+        .map(|arg| {
+            arg.to_str()
+                .ok_or_else(|| invalid("dev command must be UTF-8"))
+        })
+        .transpose()?;
+    match command {
         Some("tokenize") => tokenize(args),
         Some("dequant") => dequant(args),
         Some("logits" | "trace") => logits(args),

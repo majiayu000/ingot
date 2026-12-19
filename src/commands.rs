@@ -371,6 +371,13 @@ fn launch(args: &[String]) -> Result<()> {
 }
 
 pub fn main(command: &str, args: &[OsString]) -> Result<()> {
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--help" || arg == "-h")
+    {
+        println!("{USAGE}");
+        return Ok(());
+    }
     let args: Vec<String> = args
         .iter()
         .map(|a| a.to_str().map(str::to_owned))

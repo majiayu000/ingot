@@ -27,30 +27,46 @@ impl Options {
     /// Parse `MODEL EXTRA... [CONTEXT [MEMORY_GIB]]` plus `--flag value` options.
     /// Only the draft flags, `--no-draft`, `--prefix-cache` and the caller's
     /// `flags` are accepted. MODEL may be a manifest name; its MTP draft is used
-    /// when present unless `--no-draft` or `--draft-model` is given.
+    /// when present unless `--no-draft` or `--draft-model` is given. Everything
+    /// after a standalone `--` is positional. Qualify a draft or projector
+    /// path that equals a recognized flag (for example, `./--no-draft`).
     pub fn parse(args: &[OsString], flags: &[&str], extra: usize, usage: &str) -> Result<Self> {
+        let shared_value_option = |arg: &str| DRAFT_FLAGS.contains(&arg) || arg == "--mmproj";
+        let takes_value = |arg: &str| flags.contains(&arg) || shared_value_option(arg);
         let mut positional = vec![];
         let mut values = HashMap::new();
         let mut prefix_cache = false;
         let mut no_draft = false;
+        let mut positional_only = false;
         let mut i = 0;
         while i < args.len() {
             let arg = args[i]
                 .to_str()
                 .ok_or_else(|| invalid("arguments must be UTF-8"))?;
             i += 1;
-            if arg == "--prefix-cache" {
+            if positional_only {
+                positional.push(arg.to_owned());
+            } else if arg == "--" {
+                positional_only = true;
+            } else if arg == "--prefix-cache" {
                 prefix_cache = true;
             } else if arg == "--no-draft" {
                 no_draft = true;
             } else if arg.starts_with("--") {
-                if !flags.contains(&arg) && !DRAFT_FLAGS.contains(&arg) && arg != "--mmproj" {
+                if !takes_value(arg) {
                     return Err(invalid(format!("unknown option {arg}\n{usage}")));
                 }
                 let value = args
                     .get(i)
-                    .and_then(|v| v.to_str())
-                    .ok_or_else(|| invalid(format!("{arg} requires a value")))?;
+                    .ok_or_else(|| invalid(format!("{arg} requires a value")))?
+                    .to_str()
+                    .ok_or_else(|| invalid("arguments must be UTF-8"))?;
+                if shared_value_option(arg)
+                    && (matches!(value, "--" | "--prefix-cache" | "--no-draft")
+                        || takes_value(value))
+                {
+                    return Err(invalid(format!("{arg} requires a value")));
+                }
                 i += 1;
                 if values.insert(arg.to_owned(), value.to_owned()).is_some() {
                     return Err(invalid(format!("{arg} given more than once")));
@@ -83,6 +99,19 @@ impl Options {
         if no_draft && draft_model.is_some() {
             return Err(invalid("--no-draft conflicts with --draft-model"));
         }
+        let to_budget = |gib: usize| {
+            gib.checked_mul(1024 * 1024 * 1024)
+                .ok_or_else(|| invalid("memory budget overflow"))
+        };
+        let explicit_budget = positional
+            .get(2 + extra)
+            .map(|value| {
+                let gib = value
+                    .parse()
+                    .map_err(|_| invalid("MEMORY_GIB must be an integer"))?;
+                to_budget(gib)
+            })
+            .transpose()?;
         let manifest = models::Manifest::builtin()?;
         let resolved = models::resolve(&manifest, &positional[0], &models::default_dir()?)?;
         options.model = resolved.model;
@@ -111,18 +140,13 @@ impl Options {
             max_tokens: draft_tokens.unwrap_or(3),
             vocabulary: draft_vocab.map(Into::into),
         });
-        let gib: usize = match positional.get(2 + extra) {
-            Some(v) => v
-                .parse()
-                .map_err(|_| invalid("MEMORY_GIB must be an integer"))?,
-            None => models::auto_budget_gib(
+        options.budget = match explicit_budget {
+            Some(budget) => budget,
+            None => to_budget(models::auto_budget_gib(
                 &options.model,
                 options.draft.as_ref().map(|d| d.model.as_path()),
-            )?,
+            )?)?,
         };
-        options.budget = gib
-            .checked_mul(1024 * 1024 * 1024)
-            .ok_or_else(|| invalid("memory budget overflow"))?;
         Ok(options)
     }
     pub fn get<T: FromStr>(&self, flag: &str) -> Result<Option<T>> {
