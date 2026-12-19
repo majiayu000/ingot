@@ -481,3 +481,27 @@ fn generate_rejects_zero_context_before_model_resolution() {
         }
     }
 }
+
+#[test]
+fn dev_subcommands_support_standalone_help() {
+    for command in ["tokenize", "dequant", "logits", "trace", "moe-layer"] {
+        for flag in ["--help", "-h"] {
+            let output = run(&["dev", command, flag], "");
+            assert!(
+                output.status.success(),
+                "{command} {flag}: {:?}",
+                output.stderr
+            );
+            assert!(output.stderr.is_empty(), "{command} {flag}");
+            assert!(
+                String::from_utf8_lossy(&output.stdout)
+                    .contains(&format!("usage: ingot dev {command} ")),
+                "{command} {flag}"
+            );
+        }
+        let output = run(&["dev", command], "");
+        assert!(!output.status.success(), "{command}");
+        assert!(output.stdout.is_empty(), "{command}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("usage:"));
+    }
+}
