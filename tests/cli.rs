@@ -268,3 +268,43 @@ fn generate_accepts_option_like_prompts_after_separator() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown option --unknown"));
 }
+
+#[test]
+fn generate_validates_explicit_memory_before_model_resolution() {
+    let max = usize::MAX.to_string();
+    for (memory, expected) in [
+        ("not-memory", "MEMORY_GIB must be an integer"),
+        (max.as_str(), "memory budget overflow"),
+    ] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-model-xyz",
+                "hello",
+                "1",
+                "128",
+                memory,
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(stderr.contains(expected), "{memory}: {stderr}");
+    }
+
+    let out = run(
+        &[
+            "generate",
+            "synthetic-missing-model-xyz",
+            "hello",
+            "1",
+            "128",
+            "2",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("/dev/null/models"), "{stderr}");
+    assert!(!stderr.contains("MEMORY_GIB"), "{stderr}");
+}
