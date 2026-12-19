@@ -347,7 +347,14 @@ fn launch(args: &[String]) -> Result<()> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--dry-run" => dry_run = true,
-            "--model" => model = rest.next().map(String::as_str),
+            "--model" => {
+                let name = rest
+                    .next()
+                    .map(String::as_str)
+                    .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                    .ok_or_else(|| invalid("--model requires a model name"))?;
+                model = Some(name);
+            }
             "--context" => {
                 context = rest
                     .next()
