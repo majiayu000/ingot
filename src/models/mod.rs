@@ -700,7 +700,7 @@ pub fn cli(args: &[OsString]) -> Result<()> {
         if a == "--dir" {
             let path = rest
                 .next()
-                .filter(|value| value.as_os_str() != "--dir")
+                .filter(|value| !value.is_empty() && value.as_os_str() != "--dir")
                 .ok_or_else(|| invalid("--dir requires a path; use ./--dir for a literal path"))?;
             dir = Some(PathBuf::from(path));
         } else {

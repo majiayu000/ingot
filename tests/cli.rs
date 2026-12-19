@@ -432,7 +432,12 @@ fn generate_distinguishes_non_utf8_values_from_missing_values() {
 
 #[test]
 fn model_directory_option_reports_missing_path() {
-    for args in [&["models", "--dir"][..], &["pull", "--dir", "--dir"][..]] {
+    for args in [
+        &["models", "--dir"][..],
+        &["pull", "--dir", "--dir"][..],
+        &["models", "--dir", ""][..],
+        &["pull", "synthetic-unknown-model", "--dir", ""][..],
+    ] {
         let result = run(args, "");
         assert!(!result.status.success());
         assert!(result.stdout.is_empty());
