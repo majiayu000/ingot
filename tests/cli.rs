@@ -505,3 +505,23 @@ fn dev_subcommands_support_standalone_help() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("usage:"));
     }
 }
+
+#[test]
+fn dev_trace_validates_position_before_opening_model() {
+    let run = |position: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ingot"))
+            .args(["dev", "trace", "", "", "", "8", position, ""])
+            .output()
+            .unwrap()
+    };
+    let malformed = run("not-a-position");
+    let control = run("0");
+    assert!(!malformed.status.success());
+    assert!(!control.status.success());
+    assert!(
+        String::from_utf8_lossy(&malformed.stderr).contains("trace position must be an integer"),
+        "{:?}",
+        malformed.stderr
+    );
+    assert!(!String::from_utf8_lossy(&control.stderr).contains("trace position"));
+}

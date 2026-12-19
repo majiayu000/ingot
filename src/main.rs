@@ -245,17 +245,20 @@ fn logits(args: &[OsString]) -> Result<()> {
     let budget = gib
         .checked_mul(1024 * 1024 * 1024)
         .ok_or_else(|| invalid("memory budget overflow"))?;
-    let mut engine =
-        ingot::engine::Engine::load(Path::new(&args[1]), budget, context, None, false)?;
-    if trace {
-        engine.set_validation_trace(
+    let trace_position = if trace {
+        Some(
             args[5]
                 .to_str()
-                .ok_or_else(|| invalid("trace position"))?
-                .parse()
-                .map_err(invalid)?,
-            Path::new(&args[6]),
-        )?;
+                .and_then(|value| value.parse::<usize>().ok())
+                .ok_or_else(|| invalid("trace position must be an integer"))?,
+        )
+    } else {
+        None
+    };
+    let mut engine =
+        ingot::engine::Engine::load(Path::new(&args[1]), budget, context, None, false)?;
+    if let Some(position) = trace_position {
+        engine.set_validation_trace(position, Path::new(&args[6]))?;
     }
     let raw = fs::read(&args[2])?;
     if raw.len() % 4 != 0 {
