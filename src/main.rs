@@ -187,12 +187,11 @@ fn dequant(args: &[OsString]) -> Result<()> {
     if args.len() != 5 {
         return Err(invalid(DEQUANT_USAGE));
     }
-    let mut model = Gguf::open(Path::new(&args[1]))?;
-    let row: usize = args[3]
+    let row = args[3]
         .to_str()
-        .ok_or_else(|| invalid("row"))?
-        .parse()
-        .map_err(invalid)?;
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or_else(|| invalid("dequant row must be an integer"))?;
+    let mut model = Gguf::open(Path::new(&args[1]))?;
     let gpu = Gpu::new()?;
     let matrix = gpu.read_rows(
         &mut model,

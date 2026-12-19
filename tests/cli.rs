@@ -553,3 +553,23 @@ fn dev_trace_validates_position_before_opening_model() {
     );
     assert!(!String::from_utf8_lossy(&control.stderr).contains("trace position"));
 }
+
+#[test]
+fn dev_dequant_validates_row_before_opening_model() {
+    let run = |row: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ingot"))
+            .args(["dev", "dequant", "", "tensor", row, ""])
+            .output()
+            .unwrap()
+    };
+    let malformed = run("not-a-row");
+    let control = run("0");
+    assert!(!malformed.status.success());
+    assert!(!control.status.success());
+    let stderr = String::from_utf8_lossy(&malformed.stderr);
+    assert!(
+        stderr.contains("dequant row must be an integer"),
+        "{stderr}"
+    );
+    assert!(!String::from_utf8_lossy(&control.stderr).contains("dequant row"));
+}
