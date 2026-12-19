@@ -431,6 +431,29 @@ fn generate_distinguishes_non_utf8_values_from_missing_values() {
 }
 
 #[test]
+fn service_subcommands_accept_standalone_help() {
+    let help = run(&["service", "--help"], "");
+    assert!(help.status.success());
+    assert!(!help.stdout.is_empty());
+    for command in ["install", "uninstall", "status", "logs"] {
+        for flag in ["--help", "-h"] {
+            let result = run(&["service", command, flag], "");
+            assert!(result.status.success(), "{command} {flag}: {result:?}");
+            assert_eq!(result.stdout, help.stdout);
+            assert!(result.stderr.is_empty());
+        }
+    }
+    for args in [
+        &["service", "bogus", "--help"][..],
+        &["service", "status", "--help", "extra"][..],
+    ] {
+        let result = run(args, "");
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
 fn model_directory_option_reports_missing_path() {
     for args in [
         &["models", "--dir"][..],
