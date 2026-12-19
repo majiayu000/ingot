@@ -455,3 +455,29 @@ fn model_directory_option_preserves_qualified_literal_path() {
         "{stderr}"
     );
 }
+
+#[test]
+fn generate_rejects_zero_context_before_model_resolution() {
+    for (context, expected) in [
+        ("0", "CONTEXT must be greater than zero"),
+        ("invalid", "CONTEXT must be an integer"),
+        ("1", "/dev/null/models"),
+    ] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-context-model",
+                "hello",
+                "1",
+                context,
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(stderr.contains(expected), "{context}: {stderr}");
+        if context == "1" {
+            assert!(!stderr.contains("CONTEXT must"), "{stderr}");
+        }
+    }
+}
