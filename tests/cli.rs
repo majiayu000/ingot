@@ -308,3 +308,96 @@ fn generate_validates_explicit_memory_before_model_resolution() {
     assert!(stderr.contains("/dev/null/models"), "{stderr}");
     assert!(!stderr.contains("MEMORY_GIB"), "{stderr}");
 }
+
+#[test]
+fn generate_reports_missing_option_values_before_consuming_flags() {
+    let mut mismatches = Vec::new();
+    for (option, next) in [
+        ("--draft-model", "--no-draft"),
+        ("--draft-vocab", "--mmproj"),
+        ("--mmproj", "--"),
+        ("--draft-tokens", "--draft-model"),
+        ("--mmproj", "--prefix-cache"),
+    ] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-model-xyz",
+                "hello",
+                "1",
+                "not-a-context",
+                option,
+                next,
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if out.status.success() || !stderr.contains(&format!("{option} requires a value")) {
+            mismatches.push(format!("{option} {next}: {stderr}"));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+fn generate_keeps_literal_option_values() {
+    for value in ["./--no-draft", "--literal-draft-file"] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-model-xyz",
+                "hello",
+                "1",
+                "--draft-model",
+                value,
+                "--draft-tokens",
+                "-1",
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            stderr.contains("invalid value for --draft-tokens: -1"),
+            "{value}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn generate_accepts_ordinary_draft_option_values() {
+    let out = run(
+        &[
+            "generate",
+            "synthetic-missing-model-xyz",
+            "hello",
+            "1",
+            "--draft-model",
+            "./--no-draft",
+            "--draft-tokens",
+            "3",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("/dev/null/models"), "{stderr}");
+    assert!(!stderr.contains("requires a value"), "{stderr}");
+}
+
+#[test]
+fn chat_keeps_option_like_system_text() {
+    let out = run(
+        &[
+            "chat",
+            "synthetic-missing-model-xyz",
+            "--system",
+            "--no-draft",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("/dev/null/models"), "{stderr}");
+    assert!(!stderr.contains("requires a value"), "{stderr}");
+}
