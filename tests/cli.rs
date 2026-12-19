@@ -429,3 +429,29 @@ fn generate_distinguishes_non_utf8_values_from_missing_values() {
         );
     }
 }
+
+#[test]
+fn model_directory_option_reports_missing_path() {
+    for args in [&["models", "--dir"][..], &["pull", "--dir", "--dir"][..]] {
+        let result = run(args, "");
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("--dir requires a path"), "{stderr}");
+    }
+    let help = run(&["models", "--help"], "");
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("[--dir PATH]"));
+}
+
+#[test]
+fn model_directory_option_preserves_qualified_literal_path() {
+    let result = run(&["pull", "synthetic-unknown-model", "--dir", "./--dir"], "");
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("unknown model synthetic-unknown-model"),
+        "{stderr}"
+    );
+}
