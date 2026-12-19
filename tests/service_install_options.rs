@@ -15,6 +15,14 @@ fn service_dry_run_validates_the_served_options_before_previewing() {
             .unwrap()
     };
     let invalid = [
+        (
+            &["--default", "--dry-run"][..],
+            "--default requires a value",
+        ),
+        (
+            &["--default", "--port", "8080"][..],
+            "--default requires a value",
+        ),
         (&["--port", "70000"][..], "invalid value for --port"),
         (&["--context", "eight"][..], "invalid value for --context"),
         (&["--keep-alive", "forever"][..], "invalid --keep-alive"),
@@ -24,14 +32,31 @@ fn service_dry_run_validates_the_served_options_before_previewing() {
         ),
     ];
     let failures = invalid.map(|(options, message)| (run(options), message));
-    let control = run(&["--port", "8081", "--context", "2048", "--keep-alive", "10m"]);
+    let control = run(&[
+        "--port",
+        "8081",
+        "--context",
+        "2048",
+        "--keep-alive",
+        "10m",
+        "--default",
+        "local demo",
+    ]);
     let library_exists = home.join("Library").exists();
     fs::remove_dir_all(&home).unwrap();
 
     assert!(control.status.success());
     let preview = String::from_utf8(control.stdout).unwrap();
     assert!(preview.contains("127.0.0.1:8081"));
-    for option in ["--port", "--context", "--keep-alive", "2048", "10m"] {
+    for option in [
+        "--port",
+        "--context",
+        "--keep-alive",
+        "2048",
+        "10m",
+        "--default",
+        "local demo",
+    ] {
         assert!(preview.contains(&format!("<string>{option}</string>")));
     }
     assert!(!library_exists);

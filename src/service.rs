@@ -133,6 +133,7 @@ fn flags(args: &[OsString], allowed: &[&str]) -> Result<(Vec<String>, bool)> {
         let value = rest
             .next()
             .and_then(|v| v.to_str())
+            .filter(|v| *v != "--dry-run" && !allowed.contains(v))
             .ok_or_else(|| invalid(format!("{arg} requires a value")))?;
         pairs.extend([arg.to_owned(), value.to_owned()]);
     }
