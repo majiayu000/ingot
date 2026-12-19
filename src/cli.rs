@@ -93,6 +93,9 @@ impl Options {
             mmproj: None,
             values,
         };
+        if options.context == 0 {
+            return Err(invalid("CONTEXT must be greater than zero"));
+        }
         let draft_model = options.values.remove("--draft-model");
         let draft_tokens = options.get::<usize>("--draft-tokens")?;
         let draft_vocab = options.values.remove("--draft-vocab");
