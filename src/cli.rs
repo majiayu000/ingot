@@ -28,8 +28,11 @@ impl Options {
     /// Only the draft flags, `--no-draft`, `--prefix-cache` and the caller's
     /// `flags` are accepted. MODEL may be a manifest name; its MTP draft is used
     /// when present unless `--no-draft` or `--draft-model` is given. Everything
-    /// after a standalone `--` is positional.
+    /// after a standalone `--` is positional. Qualify a draft or projector
+    /// path that equals a recognized flag (for example, `./--no-draft`).
     pub fn parse(args: &[OsString], flags: &[&str], extra: usize, usage: &str) -> Result<Self> {
+        let shared_value_option = |arg: &str| DRAFT_FLAGS.contains(&arg) || arg == "--mmproj";
+        let takes_value = |arg: &str| flags.contains(&arg) || shared_value_option(arg);
         let mut positional = vec![];
         let mut values = HashMap::new();
         let mut prefix_cache = false;
@@ -50,12 +53,17 @@ impl Options {
             } else if arg == "--no-draft" {
                 no_draft = true;
             } else if arg.starts_with("--") {
-                if !flags.contains(&arg) && !DRAFT_FLAGS.contains(&arg) && arg != "--mmproj" {
+                if !takes_value(arg) {
                     return Err(invalid(format!("unknown option {arg}\n{usage}")));
                 }
                 let value = args
                     .get(i)
                     .and_then(|v| v.to_str())
+                    .filter(|v| {
+                        !shared_value_option(arg)
+                            || (!matches!(*v, "--" | "--prefix-cache" | "--no-draft")
+                                && !takes_value(v))
+                    })
                     .ok_or_else(|| invalid(format!("{arg} requires a value")))?;
                 i += 1;
                 if values.insert(arg.to_owned(), value.to_owned()).is_some() {
