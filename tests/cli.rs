@@ -431,6 +431,23 @@ fn generate_distinguishes_non_utf8_values_from_missing_values() {
 }
 
 #[test]
+fn launch_requires_an_explicit_name_after_model() {
+    for tail in [
+        vec![],
+        vec![""],
+        vec!["--dry-run"],
+        vec!["--context", "4096"],
+    ] {
+        let mut args = vec!["launch", "claude", "--model"];
+        args.extend(tail);
+        let out = run(&args, "");
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("--model requires a model name"), "{stderr}");
+    }
+}
+
+#[test]
 fn service_subcommands_accept_standalone_help() {
     let help = run(&["service", "--help"], "");
     assert!(help.status.success());
