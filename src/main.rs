@@ -191,13 +191,12 @@ fn dequant(args: &[OsString]) -> Result<()> {
         .to_str()
         .and_then(|value| value.parse::<usize>().ok())
         .ok_or_else(|| invalid("dequant row must be an integer"))?;
+    let tensor = args[2]
+        .to_str()
+        .ok_or_else(|| invalid("tensor name must be UTF-8"))?;
     let mut model = Gguf::open(Path::new(&args[1]))?;
     let gpu = Gpu::new()?;
-    let matrix = gpu.read_rows(
-        &mut model,
-        args[2].to_str().ok_or_else(|| invalid("tensor"))?,
-        &[row],
-    )?;
+    let matrix = gpu.read_rows(&mut model, tensor, &[row])?;
     let values = gpu.dequant(&matrix)?;
     let mut f = fs::OpenOptions::new()
         .write(true)
