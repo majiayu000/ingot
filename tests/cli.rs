@@ -479,7 +479,9 @@ fn launch_rejects_unsupported_tools_before_server_lookup() {
         assert!(!out.status.success());
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
-            stderr.contains(&format!("unknown tool {tool}; use claude, codex or opencode")),
+            stderr.contains(&format!(
+                "unknown tool {tool}; use claude, codex or opencode"
+            )),
             "{stderr}"
         );
     }
