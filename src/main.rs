@@ -213,11 +213,11 @@ fn tokenize(args: &[OsString]) -> Result<()> {
     if args.len() < 3 || args.len() > 4 || args.get(3).is_some_and(|a| a != "--special") {
         return Err(invalid(TOKENIZE_USAGE));
     }
-    let model = Gguf::open(Path::new(&args[1]))?;
-    let tokenizer = ingot::tokenizer::Tokenizer::from_gguf(&model)?;
     let text = args[2]
         .to_str()
         .ok_or_else(|| invalid("text is not UTF-8"))?;
+    let model = Gguf::open(Path::new(&args[1]))?;
+    let tokenizer = ingot::tokenizer::Tokenizer::from_gguf(&model)?;
     let ids = tokenizer.encode(text, args.get(3).is_some_and(|a| a == "--special"))?;
     println!("{ids:?}");
     Ok(())
