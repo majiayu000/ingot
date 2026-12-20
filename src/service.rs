@@ -283,7 +283,14 @@ fn logs(args: &[OsString]) -> Result<()> {
 }
 
 pub fn main(args: &[OsString]) -> Result<()> {
-    match args.first().and_then(|a| a.to_str()) {
+    let command = args
+        .first()
+        .map(|arg| {
+            arg.to_str()
+                .ok_or_else(|| invalid("service command must be UTF-8"))
+        })
+        .transpose()?;
+    match command {
         Some("install" | "uninstall" | "status" | "logs")
             if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") =>
         {

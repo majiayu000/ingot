@@ -228,6 +228,19 @@ fn dev_tokenize_validates_text_before_opening_model() {
 
 #[cfg(unix)]
 #[test]
+fn non_utf8_service_command_is_not_empty_invocation() {
+    let help = run(&["service"], "");
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("usage: ingot service"));
+
+    let out = run_non_utf8_command(&["service"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert_eq!(out.stderr, b"ingot: service command must be UTF-8\n");
+}
+
+#[cfg(unix)]
+#[test]
 fn non_utf8_top_level_command_is_not_empty_invocation() {
     let out = run_non_utf8_command(&[]);
     assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
