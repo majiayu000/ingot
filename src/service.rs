@@ -90,7 +90,9 @@ struct Paths {
     logs: PathBuf,
 }
 fn paths() -> Result<Paths> {
-    let home = std::env::var_os("HOME").ok_or_else(|| invalid("HOME is not set"))?;
+    let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .ok_or_else(|| invalid("HOME is not set"))?;
     let home = Path::new(&home);
     Ok(Paths {
         plist: home.join(format!("Library/LaunchAgents/{LABEL}.plist")),

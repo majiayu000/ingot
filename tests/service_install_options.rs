@@ -92,3 +92,17 @@ fn service_dry_run_requires_a_fixed_port() {
         "{stderr}"
     );
 }
+
+#[test]
+fn service_dry_run_rejects_an_empty_home() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ingot"))
+        .args(["service", "install", "--dry-run"])
+        .env("HOME", "")
+        .env_remove("INGOT_MODELS")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "accepted an empty HOME");
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("HOME is not set"), "{stderr}");
+}
