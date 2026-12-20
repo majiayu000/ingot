@@ -51,4 +51,17 @@ fn directories_with_json_suffix_do_not_hide_saved_models() {
         assert!(detail.contains("broken.json"), "{detail}");
         assert!(detail.contains("system must be a string"), "{detail}");
     }
+    fs::write(
+        custom.join("broken.json"),
+        r#"{"name":"wrong-name","base":"local"}"#,
+    )
+    .unwrap();
+    for error in [
+        list(&root.0).unwrap_err(),
+        load(&root.0, "broken").unwrap_err(),
+    ] {
+        let detail = error.to_string();
+        assert!(detail.contains("broken.json"), "{detail}");
+        assert!(detail.contains("wrong-name"), "{detail}");
+    }
 }
