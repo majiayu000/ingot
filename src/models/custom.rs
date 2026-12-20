@@ -157,6 +157,9 @@ pub fn save(root: &Path, custom: &Custom) -> Result<()> {
 
 /// True when a custom model of that name existed.
 pub fn remove(root: &Path, name: &str) -> Result<bool> {
+    if matches!(super::hf::Spec::parse(name), Some(Ok(_))) {
+        return Ok(false);
+    }
     check_name(name)?;
     match fs::remove_file(path(root, name)) {
         Ok(()) => Ok(true),
@@ -278,6 +281,14 @@ pub fn apply(custom: &Custom, request: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hf_model_ids_fall_through_custom_removal() {
+        let root = Path::new("/dev/null/models");
+        assert!(!remove(root, "hf:fixture/repo/demo.gguf").unwrap());
+        assert!(remove(root, "hf:fixture/repo").is_err());
+    }
+
     #[test]
     fn modelfiles_are_parsed() {
         let c = parse_modelfile(
