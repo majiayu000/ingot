@@ -67,6 +67,10 @@ impl Options {
                 {
                     return Err(invalid(format!("{arg} requires a value")));
                 }
+                if value.is_empty() && matches!(arg, "--draft-model" | "--draft-vocab" | "--mmproj")
+                {
+                    return Err(invalid(format!("{arg} requires a non-empty path")));
+                }
                 i += 1;
                 if values.insert(arg.to_owned(), value.to_owned()).is_some() {
                     return Err(invalid(format!("{arg} given more than once")));
