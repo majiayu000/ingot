@@ -290,9 +290,8 @@ fn moe_layer(args: &[OsString]) -> Result<()> {
     }
     let layer: usize = args[2]
         .to_str()
-        .ok_or_else(|| invalid("invalid layer"))?
-        .parse()
-        .map_err(invalid)?;
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| invalid("layer index must be a non-negative integer"))?;
     let mut model = Gguf::open(Path::new(&args[1]))?;
     if model.architecture != "qwen4exp" {
         return Err(invalid("only qwen4exp is supported"));

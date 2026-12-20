@@ -718,3 +718,25 @@ fn dev_dequant_reports_non_utf8_tensor_before_opening_model() {
     assert!(!valid.status.success());
     assert!(!String::from_utf8_lossy(&valid.stderr).contains("tensor name must be UTF-8"));
 }
+
+#[test]
+fn dev_moe_layer_reports_the_invalid_argument_by_name() {
+    let run = |layer| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_ingot"))
+            .args(["dev", "moe-layer", "", layer, "", ""])
+            .output()
+            .unwrap()
+    };
+    for value in ["-1", "one"] {
+        let result = run(value);
+        assert!(!result.status.success());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains("layer index must be a non-negative integer"),
+            "{stderr}"
+        );
+    }
+    let result = run("0");
+    assert!(!result.status.success());
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("layer index"));
+}
