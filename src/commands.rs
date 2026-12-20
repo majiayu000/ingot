@@ -364,6 +364,11 @@ fn launch(args: &[String]) -> Result<()> {
             _ => return Err(invalid(USAGE)),
         }
     }
+    if !TOOLS.iter().any(|t| t.launch && t.id == tool.as_str()) {
+        return Err(invalid(format!(
+            "unknown tool {tool}; use claude, codex or opencode"
+        )));
+    }
     let url = required_server()?;
     let model = choose_model(&url, model)?;
     let mut command = tool_command(tool, &url, &model)?;
