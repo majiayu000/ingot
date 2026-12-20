@@ -98,6 +98,9 @@ impl Options {
         }
         let draft_model = options.values.remove("--draft-model");
         let draft_tokens = options.get::<usize>("--draft-tokens")?;
+        if draft_tokens.is_some_and(|n| !(1..=3).contains(&n)) {
+            return Err(invalid("--draft-tokens must be 1, 2 or 3"));
+        }
         let draft_vocab = options.values.remove("--draft-vocab");
         if no_draft && draft_model.is_some() {
             return Err(invalid("--no-draft conflicts with --draft-model"));
