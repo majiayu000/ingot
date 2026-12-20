@@ -360,6 +360,9 @@ fn launch(args: &[String]) -> Result<()> {
                     .next()
                     .and_then(|v| v.parse().ok())
                     .ok_or_else(|| invalid("--context needs a number"))?;
+                if context == 0 {
+                    return Err(invalid("--context must be greater than zero"));
+                }
             }
             _ => return Err(invalid(USAGE)),
         }

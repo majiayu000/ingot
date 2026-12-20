@@ -740,3 +740,17 @@ fn dev_moe_layer_reports_the_invalid_argument_by_name() {
     assert!(!result.status.success());
     assert!(!String::from_utf8_lossy(&result.stderr).contains("layer index"));
 }
+
+#[test]
+fn launch_reports_zero_context_before_server_discovery() {
+    let out = run(&["launch", "not-a-tool", "--context", "0", "--dry-run"], "");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        stderr.contains("--context must be greater than zero"),
+        "{stderr}"
+    );
+    let control = run(&["launch", "not-a-tool", "--context", "1", "--dry-run"], "");
+    assert!(!control.status.success());
+    assert!(String::from_utf8_lossy(&control.stderr).contains("unknown tool not-a-tool"));
+}
