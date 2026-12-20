@@ -457,33 +457,8 @@ fn generate_distinguishes_non_utf8_values_from_missing_values() {
     }
 }
 
-#[test]
-fn draft_token_count_is_checked_before_model_lookup() {
-    for (count, expected) in [
-        ("0", "--draft-tokens must be 1, 2 or 3"),
-        ("4", "--draft-tokens must be 1, 2 or 3"),
-        ("1", "/dev/null/models"),
-        ("2", "/dev/null/models"),
-        ("3", "/dev/null/models"),
-    ] {
-        let out = run(
-            &[
-                "generate",
-                "synthetic-missing-model-xyz",
-                "hello",
-                "1",
-                "--draft-model",
-                "./draft.gguf",
-                "--draft-tokens",
-                count,
-            ],
-            "",
-        );
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success(), "{count}");
-        assert!(stderr.contains(expected), "{count}: {stderr}");
-    }
-}
+#[path = "cli/draft_options.rs"]
+mod draft_options;
 
 #[test]
 fn launch_rejects_unsupported_tools_before_server_lookup() {

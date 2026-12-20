@@ -102,8 +102,16 @@ impl Options {
             return Err(invalid("--draft-tokens must be 1, 2 or 3"));
         }
         let draft_vocab = options.values.remove("--draft-vocab");
-        if no_draft && draft_model.is_some() {
-            return Err(invalid("--no-draft conflicts with --draft-model"));
+        if no_draft {
+            for (present, flag) in [
+                (draft_model.is_some(), "--draft-model"),
+                (draft_tokens.is_some(), "--draft-tokens"),
+                (draft_vocab.is_some(), "--draft-vocab"),
+            ] {
+                if present {
+                    return Err(invalid(format!("--no-draft conflicts with {flag}")));
+                }
+            }
         }
         let to_budget = |gib: usize| {
             gib.checked_mul(1024 * 1024 * 1024)
