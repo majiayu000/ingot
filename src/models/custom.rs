@@ -112,7 +112,15 @@ fn decode_saved_model(bytes: &[u8], source: &Path) -> Result<Custom> {
     let with_path =
         |error: &dyn std::fmt::Display| invalid(format!("{}: {error}", source.display()));
     let value = serde_json::from_slice(bytes).map_err(|e| with_path(&e))?;
-    Custom::from_json(&value).map_err(|e| with_path(&e))
+    let model = Custom::from_json(&value).map_err(|e| with_path(&e))?;
+    if source.file_stem().and_then(|name| name.to_str()) != Some(model.name.as_str()) {
+        return Err(invalid(format!(
+            "{}: saved model name {:?} does not match its filename",
+            source.display(),
+            model.name
+        )));
+    }
+    Ok(model)
 }
 
 pub fn list(root: &Path) -> Result<Vec<Custom>> {
