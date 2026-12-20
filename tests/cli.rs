@@ -667,3 +667,26 @@ fn dev_logits_and_trace_validate_token_encoding_before_opening_model() {
 fn tempfile_for_dev_tokens() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("ingot-dev-token-format-{}", std::process::id()))
 }
+
+#[cfg(unix)]
+#[test]
+fn dev_dequant_reports_non_utf8_tensor_before_opening_model() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let run = |tensor: OsString| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_ingot"))
+            .args(["dev", "dequant", ""])
+            .arg(tensor)
+            .args(["0", ""])
+            .output()
+            .unwrap()
+    };
+    let invalid = run(OsString::from_vec(vec![0xff]));
+    assert!(!invalid.status.success());
+    let stderr = String::from_utf8_lossy(&invalid.stderr);
+    assert!(stderr.contains("tensor name must be UTF-8"), "{stderr}");
+    let valid = run("tensor".into());
+    assert!(!valid.status.success());
+    assert!(!String::from_utf8_lossy(&valid.stderr).contains("tensor name must be UTF-8"));
+}
