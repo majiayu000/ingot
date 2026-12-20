@@ -65,3 +65,41 @@ fn no_draft_rejects_draft_settings_before_model_lookup() {
     let stderr = String::from_utf8_lossy(&control.stderr);
     assert!(stderr.contains("/dev/null/models"), "{stderr}");
 }
+
+#[test]
+fn empty_shared_paths_are_reported_before_model_lookup() {
+    for flag in ["--draft-model", "--draft-vocab", "--mmproj"] {
+        let out = run(
+            &[
+                "generate",
+                "synthetic-missing-model-xyz",
+                "hello",
+                "1",
+                flag,
+                "",
+            ],
+            "",
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{flag}");
+        assert!(
+            stderr.contains(&format!("{flag} requires a non-empty path")),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("/dev/null/models"), "{stderr}");
+    }
+
+    let control = run(
+        &[
+            "generate",
+            "synthetic-missing-model-xyz",
+            "hello",
+            "1",
+            "--mmproj",
+            "./projector.gguf",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8_lossy(&control.stderr);
+    assert!(stderr.contains("/dev/null/models"), "{stderr}");
+}
