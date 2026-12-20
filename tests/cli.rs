@@ -78,6 +78,14 @@ fn piped_yes_is_not_download_permission() {
 }
 
 #[test]
+fn service_dry_run_rejects_zero_context_before_previewing() {
+    let out = run(&["service", "install", "--dry-run", "--context", "0"], "");
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--context must be greater than zero"));
+}
+
+#[test]
 fn service_install_dry_run_prints_the_agent_without_writing_it() {
     let home = std::env::temp_dir().join(format!("ingot-service-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();

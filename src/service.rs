@@ -145,7 +145,9 @@ fn install(args: &[OsString]) -> Result<()> {
     // Validate forwarded arguments as serve would, before writing or loading an agent.
     let parsed = worker::Args::split(&serve_args.iter().map(OsString::from).collect::<Vec<_>>())?;
     parsed.get::<u16>("--port")?;
-    parsed.get::<usize>("--context")?;
+    if parsed.get::<usize>("--context")? == Some(0) {
+        return Err(invalid("--context must be greater than zero"));
+    }
     if let Some(duration) = parsed.string("--keep-alive") {
         worker::duration(duration)?;
     }
