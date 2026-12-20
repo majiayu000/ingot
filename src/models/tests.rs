@@ -667,3 +667,40 @@ fn list_uses_the_fitting_measurement_for_repeated_contexts() {
     }
     fs::remove_dir(&root).unwrap();
 }
+
+#[test]
+fn local_main_only_hides_hf_files_in_complete_manifest_layouts() {
+    let first = "m-00001-of-00002.gguf";
+    let second = "m-00002-of-00002.gguf";
+    let mut m = manifest(&[
+        ("main", first, b"aa"),
+        ("draft", "d.gguf", b"dd"),
+        ("shard", second, b"bb"),
+    ]);
+    let shard = m.models.pop().unwrap().files.remove(0);
+    m.models[0].files.push(shard);
+    m.models[1].kind = Kind::Draft;
+
+    let root = temp("hf-catalog-collision");
+    let hf = root.join("hf/org");
+    let custom = hf.join("custom");
+    fs::create_dir_all(&custom).unwrap();
+    fs::write(custom.join(first), b"different").unwrap();
+    fs::write(custom.join(second), b"bb").unwrap();
+    let id = format!("hf:org/custom/{first}");
+    assert_eq!(resolve(&m, &id, &root).unwrap().model, custom.join(first));
+    assert_eq!(local_main(&m, &root).unwrap(), [id.as_str()]);
+
+    // Even a matching primary does not identify a different shard set.
+    fs::write(custom.join(first), b"aa").unwrap();
+    fs::write(custom.join(second), b"different").unwrap();
+    for name in ["copy-a", "copy-b"] {
+        let dir = hf.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(first), b"aa").unwrap();
+        fs::write(dir.join(second), b"bb").unwrap();
+        fs::write(dir.join("d.gguf"), b"dd").unwrap();
+    }
+    assert_eq!(local_main(&m, &root).unwrap(), ["main", id.as_str()]);
+    fs::remove_dir_all(root).unwrap();
+}
