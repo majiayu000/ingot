@@ -75,3 +75,20 @@ fn service_dry_run_validates_the_served_options_before_previewing() {
         );
     }
 }
+
+#[test]
+fn service_dry_run_requires_a_fixed_port() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ingot"))
+        .args(["service", "install", "--dry-run", "--port", "0"])
+        .env_remove("HOME")
+        .env_remove("INGOT_MODELS")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--port must be greater than zero"),
+        "{stderr}"
+    );
+}
