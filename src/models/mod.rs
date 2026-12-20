@@ -319,9 +319,8 @@ fn sized<'a>(found: &'a Found, file: &ModelFile) -> Option<&'a PathBuf> {
         .find(|p| file_len(p) == Some(file.size))
 }
 
-/// Matching shards from one directory, in manifest order. Prefer a complete
-/// copy; otherwise keep the fullest partial layout for listing and `pull`.
-fn colocated(found: &Found, model: &Model) -> Vec<PathBuf> {
+/// Matching files per candidate directory, in manifest order.
+fn layouts<'a>(found: &'a Found, model: &'a Model) -> impl Iterator<Item = Vec<PathBuf>> + 'a {
     let directories: BTreeSet<_> = model
         .files
         .iter()
@@ -329,16 +328,22 @@ fn colocated(found: &Found, model: &Model) -> Vec<PathBuf> {
         .flatten()
         .filter_map(|path| path.parent())
         .collect();
-    let mut best = Vec::new();
-    for dir in directories {
-        let files: Vec<_> = model
+    directories.into_iter().map(move |dir| {
+        model
             .files
             .iter()
             .filter_map(|file| {
                 let path = dir.join(file.name());
                 (file_len(&path) == Some(file.size)).then_some(path)
             })
-            .collect();
+            .collect()
+    })
+}
+
+/// Prefer a complete copy; otherwise keep the fullest partial layout.
+fn colocated(found: &Found, model: &Model) -> Vec<PathBuf> {
+    let mut best = Vec::new();
+    for files in layouts(found, model) {
         if files.len() > best.len() {
             best = files;
         }
@@ -524,22 +529,26 @@ pub fn resolve(manifest: &Manifest, arg: &str, root: &Path) -> Result<Resolved> 
     Ok(Resolved { model, draft })
 }
 
-/// Complete local main models a server can load: manifest names in manifest
-/// order, then pulled `hf:` specs that are not manifest files.
+/// Main manifest names, then complete HF specs not covered by a local manifest layout.
 pub fn local_main(manifest: &Manifest, root: &Path) -> Result<Vec<String>> {
-    let names = manifest.file_names();
-    let found = locate(root, &names)?;
-    let mut local: Vec<String> = manifest
-        .models
-        .iter()
-        .filter(|m| m.kind == Kind::Main && colocated(&found, m).len() == m.files.len())
-        .map(|m| m.name.clone())
-        .collect();
-    local.extend(
-        hf::downloaded(root)?
-            .into_iter()
-            .filter(|spec| !names.contains(spec.rsplit('/').next().unwrap_or(spec))),
-    );
+    let found = locate(root, &manifest.file_names())?;
+    let mut covered = HashSet::new();
+    let mut local = Vec::new();
+    for model in &manifest.models {
+        let mut complete = false;
+        for files in layouts(&found, model).filter(|files| files.len() == model.files.len()) {
+            covered.extend(files);
+            complete = true;
+        }
+        if complete && model.kind == Kind::Main {
+            local.push(model.name.clone());
+        }
+    }
+    let hf_root = root.join("hf");
+    local.extend(hf::downloaded(root)?.into_iter().filter(|spec| {
+        spec.strip_prefix(hf::PREFIX)
+            .is_none_or(|rel| !covered.contains(&hf_root.join(rel)))
+    }));
     Ok(local)
 }
 
