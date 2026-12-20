@@ -214,6 +214,20 @@ fn run_non_utf8_command(prefix: &[&str]) -> Output {
 
 #[cfg(unix)]
 #[test]
+fn dev_tokenize_validates_text_before_opening_model() {
+    let out = run_non_utf8_command(&["dev", "tokenize", ""]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("text is not UTF-8"), "{stderr}");
+
+    let control = run(&["dev", "tokenize", "", "hello"], "");
+    assert!(!control.status.success());
+    assert!(!String::from_utf8_lossy(&control.stderr).contains("text is not UTF-8"));
+}
+
+#[cfg(unix)]
+#[test]
 fn non_utf8_top_level_command_is_not_empty_invocation() {
     let out = run_non_utf8_command(&[]);
     assert!(!out.status.success(), "unexpected help: {:?}", out.stdout);
