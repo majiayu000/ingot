@@ -285,7 +285,10 @@ fn logs(args: &[OsString]) -> Result<()> {
 pub fn main(args: &[OsString]) -> Result<()> {
     let command = args
         .first()
-        .map(|arg| arg.to_str().ok_or_else(|| invalid("service command must be UTF-8")))
+        .map(|arg| {
+            arg.to_str()
+                .ok_or_else(|| invalid("service command must be UTF-8"))
+        })
         .transpose()?;
     match command {
         Some("install" | "uninstall" | "status" | "logs")
