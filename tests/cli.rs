@@ -604,3 +604,38 @@ fn dev_dequant_validates_row_before_opening_model() {
     );
     assert!(!String::from_utf8_lossy(&control.stderr).contains("dequant row"));
 }
+
+#[test]
+fn dev_logits_and_trace_validate_token_encoding_before_opening_model() {
+    let tokens = tempfile_for_dev_tokens();
+    for subcommand in ["logits", "trace"] {
+        let run = || {
+            let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ingot"));
+            command
+                .args(["dev", subcommand, ""])
+                .arg(&tokens)
+                .args(["", "8"]);
+            if subcommand == "trace" {
+                command.args(["0", ""]);
+            }
+            command.output().unwrap()
+        };
+        std::fs::write(&tokens, [1, 2, 3]).unwrap();
+        let malformed = run();
+        std::fs::write(&tokens, 1u32.to_le_bytes()).unwrap();
+        let control = run();
+        std::fs::remove_file(&tokens).unwrap();
+        assert!(!malformed.status.success());
+        let stderr = String::from_utf8_lossy(&malformed.stderr);
+        assert!(
+            stderr.contains("token file must contain little-endian u32 values"),
+            "{stderr}"
+        );
+        assert!(!control.status.success());
+        assert!(!String::from_utf8_lossy(&control.stderr).contains("token file must contain"));
+    }
+}
+
+fn tempfile_for_dev_tokens() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("ingot-dev-token-format-{}", std::process::id()))
+}

@@ -254,14 +254,14 @@ fn logits(args: &[OsString]) -> Result<()> {
     } else {
         None
     };
+    let raw = fs::read(&args[2])?;
+    if raw.len() % 4 != 0 {
+        return Err(invalid("token file must contain little-endian u32 values"));
+    }
     let mut engine =
         ingot::engine::Engine::load(Path::new(&args[1]), budget, context, None, false)?;
     if let Some(position) = trace_position {
         engine.set_validation_trace(position, Path::new(&args[6]))?;
-    }
-    let raw = fs::read(&args[2])?;
-    if raw.len() % 4 != 0 {
-        return Err(invalid("token file must contain little-endian u32 values"));
     }
     let tokens: Vec<_> = raw
         .as_chunks::<4>()
