@@ -342,7 +342,7 @@ fn tool_command(tool: &str, url: &str, model: &str) -> Result<Command> {
 
 fn launch(args: &[String]) -> Result<()> {
     let tool = args.first().ok_or_else(|| invalid(USAGE))?;
-    let (mut model, mut context, mut dry_run) = (None, CODING_CONTEXT, false);
+    let (mut model, mut context, mut dry_run) = (None, None, false);
     let mut rest = args[1..].iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -353,15 +353,20 @@ fn launch(args: &[String]) -> Result<()> {
                     .map(String::as_str)
                     .filter(|s| !s.is_empty() && !s.starts_with("--"))
                     .ok_or_else(|| invalid("--model requires a model name"))?;
-                model = Some(name);
+                if model.replace(name).is_some() {
+                    return Err(invalid("--model given more than once"));
+                }
             }
             "--context" => {
-                context = rest
+                let value = rest
                     .next()
                     .and_then(|v| v.parse().ok())
                     .ok_or_else(|| invalid("--context needs a number"))?;
-                if context == 0 {
+                if value == 0 {
                     return Err(invalid("--context must be greater than zero"));
+                }
+                if context.replace(value).is_some() {
+                    return Err(invalid("--context given more than once"));
                 }
             }
             _ => return Err(invalid(USAGE)),
@@ -379,6 +384,7 @@ fn launch(args: &[String]) -> Result<()> {
         println!("{command:?}");
         return Ok(());
     }
+    let context = context.unwrap_or(CODING_CONTEXT);
     eprintln!("Loading {model} with a context of {context} tokens…");
     let body = json!({"model": model, "keep_alive": -1, "options": {"num_ctx": context}});
     call("POST", &format!("{url}/api/generate"), Some(&body))?;
