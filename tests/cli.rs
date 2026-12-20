@@ -754,3 +754,22 @@ fn launch_reports_zero_context_before_server_discovery() {
     assert!(!control.status.success());
     assert!(String::from_utf8_lossy(&control.stderr).contains("unknown tool not-a-tool"));
 }
+
+#[test]
+fn launch_rejects_duplicate_value_options_before_tool_discovery() {
+    for (flag, value, second) in [
+        ("--model", "first", "second"),
+        ("--context", "1024", "2048"),
+    ] {
+        let out = run(&["launch", "not-a-tool", flag, value, flag, second], "");
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains(&format!("{flag} given more than once")),
+            "{stderr}"
+        );
+        let control = run(&["launch", "not-a-tool", flag, value], "");
+        assert!(!control.status.success());
+        assert!(String::from_utf8_lossy(&control.stderr).contains("unknown tool not-a-tool"));
+    }
+}
