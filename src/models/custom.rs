@@ -96,7 +96,7 @@ impl Custom {
     }
     pub fn check(&self) -> Result<()> {
         check_name(&self.name)?;
-        if self.base.is_empty() {
+        if self.base.trim().is_empty() {
             return Err(invalid("a custom model needs a base model"));
         }
         self.parameters
@@ -252,7 +252,7 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
             }
         }
     }
-    if custom.base.is_empty() {
+    if custom.base.trim().is_empty() {
         return Err(invalid("Modelfile needs a FROM line"));
     }
     if let Some(stop) = custom.parameters.get("stop") {
