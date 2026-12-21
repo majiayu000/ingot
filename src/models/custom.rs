@@ -237,12 +237,16 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let directive = rest.trim_start();
         let quoted = directive.strip_prefix("\"\"\"");
-        let rest = rest.trim();
-        let value = parse_directive_value(rest, quoted, &mut lines)?;
-        match word.to_ascii_uppercase().as_str() {
-            "FROM" => custom.base = value.strip_suffix(":latest").unwrap_or(&value).into(),
-            "SYSTEM" => custom.system = value,
-            "LICENSE" => {}
+        let kind = word.to_ascii_uppercase();
+        match kind.as_str() {
+            "FROM" | "SYSTEM" | "LICENSE" => {
+                let value = parse_directive_value(rest.trim(), quoted, &mut lines)?;
+                if kind == "FROM" {
+                    custom.base = value.strip_suffix(":latest").unwrap_or(&value).into();
+                } else if kind == "SYSTEM" {
+                    custom.system = value;
+                }
+            }
             "PARAMETER" => {
                 let (key, raw) = directive
                     .split_once(char::is_whitespace)
