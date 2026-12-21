@@ -9,7 +9,7 @@ use std::process::Command;
 
 pub const USAGE: &str = "usage: ingot service install [--dry-run] [--port 8080] [--default MODEL] \
 [--keep-alive DURATION] [--context N]
-       ingot service uninstall [--dry-run] | status | logs [--lines N]
+       ingot service uninstall [--dry-run] | status | logs [--lines N | --lines=N]
 
 install writes ~/Library/LaunchAgents/com.ingot.serve.plist, which runs
 `ingot serve` without MODEL on 127.0.0.1 at login and restarts it if it
@@ -270,12 +270,21 @@ fn status() -> Result<()> {
 }
 
 fn logs(args: &[OsString]) -> Result<()> {
-    let lines: usize = match args {
+    let parse = |value: Option<&str>| {
+        value
+            .and_then(|n| n.parse::<usize>().ok())
+            .ok_or_else(|| invalid("--lines must be an integer"))
+    };
+    let lines = match args {
         [] => 100,
-        [flag, n] if flag == "--lines" => n
-            .to_str()
-            .and_then(|n| n.parse().ok())
-            .ok_or_else(|| invalid("--lines must be an integer"))?,
+        [flag, n] if flag == "--lines" => parse(n.to_str())?,
+        [option] => {
+            let value = option
+                .to_str()
+                .and_then(|text| text.strip_prefix("--lines="))
+                .ok_or_else(|| invalid(USAGE))?;
+            parse(Some(value))?
+        }
         _ => return Err(invalid(USAGE)),
     };
     let path = paths()?.logs.join("serve.log");
