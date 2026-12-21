@@ -756,3 +756,19 @@ fn launch_rejects_duplicate_value_options_before_tool_discovery() {
         assert!(String::from_utf8_lossy(&control.stderr).contains("unknown tool not-a-tool"));
     }
 }
+
+#[test]
+fn launch_rejects_whitespace_model_before_tool_discovery() {
+    let out = run(
+        &["launch", "not-a-tool", "--model", " \t ", "--dry-run"],
+        "",
+    );
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--model requires a model name"), "{stderr}");
+    let out = run(
+        &["launch", "not-a-tool", "--model", "model name", "--dry-run"],
+        "",
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown tool not-a-tool"));
+}
