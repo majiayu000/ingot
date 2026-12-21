@@ -55,7 +55,8 @@ fn check_parameter(key: &str, value: &Value) -> Result<()> {
                         "invalid value for stop: Ingot supports at most {MAX_STOP_SEQUENCES} stop sequences"
                     )));
                 }
-                list.iter().all(Value::is_string)
+                list.iter()
+                    .all(|item| item.as_str().is_some_and(|s| !s.is_empty()))
             } else {
                 false
             }
@@ -295,6 +296,36 @@ mod tests {
         let root = Path::new("/dev/null/models");
         assert!(!remove(root, "hf:fixture/repo/demo.gguf").unwrap());
         assert!(remove(root, "hf:fixture/repo").is_err());
+    }
+
+    #[test]
+    fn custom_stop_sequences_must_not_be_empty() {
+        let error = parse_modelfile("FROM model\nPARAMETER stop \"\"\n").unwrap_err();
+        assert!(
+            error.to_string().contains("invalid value for stop"),
+            "{error}"
+        );
+
+        let saved = |stop| {
+            Custom::from_json(&json!({"name": "fixture", "base": "model",
+                "parameters": {"stop": stop}}))
+        };
+        let error = saved(json!(["END", ""])).unwrap_err();
+        assert!(
+            error.to_string().contains("invalid value for stop"),
+            "{error}"
+        );
+        assert!(saved(json!([])).is_ok());
+        assert_eq!(
+            saved(json!([" ", "END"])).unwrap().parameters["stop"],
+            json!([" ", "END"])
+        );
+        assert_eq!(
+            parse_modelfile("FROM model\nPARAMETER stop \" \"\n")
+                .unwrap()
+                .parameters["stop"],
+            json!([" "])
+        );
     }
 
     #[test]

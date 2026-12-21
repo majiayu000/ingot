@@ -320,7 +320,7 @@ and `PARAMETER` take effect and `LICENSE` is ignored; other Modelfile lines are
 errors. A request's own values win. The Anthropic endpoint uses the base model
 without the prompt and parameters.
 
-Ingot imports at most four `PARAMETER stop` sequences per Modelfile.
+Ingot imports at most four non-empty `PARAMETER stop` sequences per Modelfile.
 
 A template with no system role, such as Phi-3's, gets the system text in the
 first user message.
