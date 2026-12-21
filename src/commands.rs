@@ -351,7 +351,7 @@ fn launch(args: &[String]) -> Result<()> {
                 let name = rest
                     .next()
                     .map(String::as_str)
-                    .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                    .filter(|s| !s.trim().is_empty() && !s.starts_with("--"))
                     .ok_or_else(|| invalid("--model requires a model name"))?;
                 if model.replace(name).is_some() {
                     return Err(invalid("--model given more than once"));
