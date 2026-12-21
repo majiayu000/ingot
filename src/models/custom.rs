@@ -184,11 +184,13 @@ fn parse_directive_value<'a>(
     lines: &mut impl Iterator<Item = &'a str>,
 ) -> Result<String> {
     let Some(mut part) = quoted else {
-        return Ok(rest
-            .strip_prefix('"')
-            .and_then(|value| value.strip_suffix('"'))
-            .unwrap_or(rest)
-            .to_owned());
+        return match rest.strip_prefix('"') {
+            Some(value) => value
+                .strip_suffix('"')
+                .map(str::to_owned)
+                .ok_or_else(|| invalid("unterminated quoted value in Modelfile")),
+            None => Ok(rest.to_owned()),
+        };
     };
     let mut value = String::new();
     loop {
