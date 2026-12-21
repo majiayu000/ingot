@@ -177,6 +177,34 @@ pub fn remove(root: &Path, name: &str) -> Result<bool> {
     }
 }
 
+// Triple-quoted values may span physical lines.
+fn parse_directive_value<'a>(
+    rest: &str,
+    quoted: Option<&'a str>,
+    lines: &mut std::str::Lines<'a>,
+) -> Result<String> {
+    let Some(mut part) = quoted else {
+        return Ok(rest
+            .strip_prefix('"')
+            .and_then(|value| value.strip_suffix('"'))
+            .unwrap_or(rest)
+            .to_owned());
+    };
+    let mut value = String::new();
+    loop {
+        // Ignore whitespace after the closing delimiter, not inside the value.
+        if let Some(last) = part.trim_end().strip_suffix("\"\"\"") {
+            value.push_str(last);
+            return Ok(value);
+        }
+        value.push_str(part);
+        value.push('\n');
+        part = lines
+            .next()
+            .ok_or_else(|| invalid("unterminated \"\"\" in Modelfile"))?;
+    }
+}
+
 /// A Modelfile as a custom model without a name. `FROM`, `SYSTEM` and
 /// `PARAMETER` take effect and `LICENSE` is ignored; anything else is an error
 /// rather than being dropped.
@@ -194,49 +222,31 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
             continue;
         }
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let quoted = rest.trim_start().strip_prefix("\"\"\"");
+        let directive = rest.trim_start();
+        let quoted = directive.strip_prefix("\"\"\"");
         let rest = rest.trim();
-        // `"""` values may span lines.
-        let value = if let Some(mut part) = quoted {
-            let mut value = String::new();
-            loop {
-                // Ignore whitespace after the closing delimiter, not inside the prompt.
-                if let Some(last) = part.trim_end().strip_suffix("\"\"\"") {
-                    value.push_str(last);
-                    break;
-                }
-                value.push_str(part);
-                value.push('\n');
-                part = lines
-                    .next()
-                    .ok_or_else(|| invalid("unterminated \"\"\" in Modelfile"))?;
-            }
-            value
-        } else {
-            rest.strip_prefix('"')
-                .and_then(|r| r.strip_suffix('"'))
-                .unwrap_or(rest)
-                .to_owned()
-        };
+        let value = parse_directive_value(rest, quoted, &mut lines)?;
         match word.to_ascii_uppercase().as_str() {
             "FROM" => custom.base = value.strip_suffix(":latest").unwrap_or(&value).into(),
             "SYSTEM" => custom.system = value,
             "LICENSE" => {}
             "PARAMETER" => {
-                let (key, raw) = rest
+                let (key, raw) = directive
                     .split_once(char::is_whitespace)
                     .ok_or_else(|| invalid(format!("PARAMETER needs a value: {line}")))?;
-                let raw = raw.trim();
+                let raw = raw.trim_start();
                 if key == "stop" {
-                    let raw = raw
-                        .strip_prefix('"')
-                        .and_then(|value| value.strip_suffix('"'))
-                        .unwrap_or(raw);
+                    let raw = parse_directive_value(
+                        raw.trim_end(),
+                        raw.strip_prefix("\"\"\""),
+                        &mut lines,
+                    )?;
                     let list = custom.parameters.entry("stop").or_insert_with(|| json!([]));
                     if let Value::Array(list) = list {
                         list.push(json!(raw));
                     }
                 } else {
+                    let raw = raw.trim_end();
                     let raw = raw
                         .strip_prefix('"')
                         .and_then(|value| value.strip_suffix('"'))
