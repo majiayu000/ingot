@@ -181,7 +181,7 @@ pub fn remove(root: &Path, name: &str) -> Result<bool> {
 fn parse_directive_value<'a>(
     rest: &str,
     quoted: Option<&'a str>,
-    lines: &mut std::str::Lines<'a>,
+    lines: &mut impl Iterator<Item = &'a str>,
 ) -> Result<String> {
     let Some(mut part) = quoted else {
         return Ok(rest
@@ -215,7 +215,20 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
         system: String::new(),
         parameters: Map::new(),
     };
-    let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
+    let mut remaining = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // Modelfiles can use LF, CRLF, or CR. Preserve the borrowed line bodies.
+    let mut lines = std::iter::from_fn(|| {
+        if remaining.is_empty() {
+            return None;
+        }
+        let end = remaining.find(['\r', '\n']).unwrap_or(remaining.len());
+        let (line, tail) = remaining.split_at(end);
+        remaining = tail
+            .strip_prefix("\r\n")
+            .or_else(|| tail.strip_prefix(['\r', '\n']))
+            .unwrap_or(tail);
+        Some(line)
+    });
     while let Some(line) = lines.next() {
         let line = line.trim_start();
         if line.is_empty() || line.starts_with('#') {
