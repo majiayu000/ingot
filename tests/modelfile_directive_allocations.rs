@@ -68,3 +68,20 @@ fn ignored_license_still_requires_closing_quotes() {
         assert_eq!(parse_modelfile(&text).unwrap_err().to_string(), message);
     }
 }
+
+#[test]
+fn from_directive_reuses_owned_value() {
+    let model = "example".repeat(4096);
+    for suffix in ["", ":latest"] {
+        let text = format!("FROM {model}{suffix}\n");
+        let (actual, allocs) = allocations(&text);
+        assert_eq!(actual.base, model);
+        assert_eq!(allocs, 1, "FROM allocated an extra copy");
+    }
+    let text = "FROM \"\"\"first\r\nsecond:latest\"\"\"  \nSYSTEM kept\n";
+    let actual = parse_modelfile(text).unwrap();
+    assert_eq!(actual.base, "first\nsecond");
+    assert_eq!(actual.system, "kept");
+    let actual = parse_modelfile("FROM example:Latest\n").unwrap();
+    assert_eq!(actual.base, "example:Latest");
+}
