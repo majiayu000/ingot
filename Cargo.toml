@@ -17,6 +17,7 @@ objc2-pdf-kit = { version = "0.3.2", default-features = false, features = ["std"
 
 ahash = "=0.8.12"
 tokenizers = { version = "=0.22.1", default-features = false, features = ["onig"] }
+serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.153", features = ["preserve_order"] }
 ureq = { version = "=3.5.0", default-features = false, features = ["rustls"] }
 sha2 = { version = "=0.10.9", features = ["asm"] }
