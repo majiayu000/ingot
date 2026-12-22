@@ -211,25 +211,34 @@ fn parse_directive_value<'a>(
     rest: &str,
     quoted: Option<&'a str>,
     lines: &mut impl Iterator<Item = &'a str>,
+    retain: bool,
 ) -> Result<String> {
     let Some(mut part) = quoted else {
-        return match rest.strip_prefix('"') {
+        let value = match rest.strip_prefix('"') {
             Some(value) => value
                 .strip_suffix('"')
-                .map(str::to_owned)
-                .ok_or_else(|| invalid("unterminated quoted value in Modelfile")),
-            None => Ok(rest.to_owned()),
+                .ok_or_else(|| invalid("unterminated quoted value in Modelfile"))?,
+            None => rest,
         };
+        return Ok(if retain {
+            value.to_owned()
+        } else {
+            String::new()
+        });
     };
     let mut value = String::new();
     loop {
         // Ignore whitespace after the closing delimiter, not inside the value.
         if let Some(last) = part.trim_end().strip_suffix("\"\"\"") {
-            value.push_str(last);
+            if retain {
+                value.push_str(last);
+            }
             return Ok(value);
         }
-        value.push_str(part);
-        value.push('\n');
+        if retain {
+            value.push_str(part);
+            value.push('\n');
+        }
         part = lines
             .next()
             .ok_or_else(|| invalid("unterminated \"\"\" in Modelfile"))?;
@@ -272,7 +281,9 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
         let is_system = word.eq_ignore_ascii_case("SYSTEM");
         match word {
             _ if is_from || is_system || word.eq_ignore_ascii_case("LICENSE") => {
-                let value = parse_directive_value(rest.trim(), quoted, &mut lines)?;
+                // LICENSE is ignored, but its quoting and line consumption still matter.
+                let value =
+                    parse_directive_value(rest.trim(), quoted, &mut lines, is_from || is_system)?;
                 if is_from {
                     custom.base = value.strip_suffix(":latest").unwrap_or(&value).into();
                 } else if is_system {
@@ -289,6 +300,7 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
                         raw.trim_end(),
                         raw.strip_prefix("\"\"\""),
                         &mut lines,
+                        true,
                     )?;
                     let list = custom.parameters.entry("stop").or_insert_with(|| json!([]));
                     if let Value::Array(list) = list {

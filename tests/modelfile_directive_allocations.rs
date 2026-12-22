@@ -1,4 +1,4 @@
-use ingot::models::custom::parse_modelfile;
+use ingot::models::custom::{Custom, parse_modelfile};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -23,11 +23,11 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn allocations(text: &str) -> (String, usize) {
+fn allocations(text: &str) -> (Custom, usize) {
     COUNT.with(|count| count.set(Some(0)));
     let parsed = parse_modelfile(text);
     let count = COUNT.with(|count| count.replace(None)).unwrap();
-    (parsed.unwrap().base, count)
+    (parsed.unwrap(), count)
 }
 
 #[test]
@@ -38,4 +38,33 @@ fn ignored_directive_names_need_no_temporary_allocation() {
     let (actual, allocs) = allocations(&text);
     assert_eq!(actual, base);
     assert_eq!(allocs - base_allocs, 0, "ignored directive names allocated");
+}
+
+#[test]
+fn ignored_license_text_does_not_allocate() {
+    let plain = "FROM example:latest\nSYSTEM Keep this\nPARAMETER stop END\n";
+    let text = format!(
+        "FROM example:latest\nLICENSE {}\r\nLiCeNsE \"{}\"\rLICENSE \"\"\"first\nFROM ignored\r\n{}\rclosing\"\"\" \t\nSYSTEM Keep this\nPARAMETER stop END\n",
+        "license".repeat(4096),
+        "quoted".repeat(4096),
+        "terms".repeat(4096),
+    );
+    let (expected, base_allocs) = allocations(plain);
+    let (actual, allocs) = allocations(&text);
+    assert_eq!(actual, expected);
+    assert_eq!(allocs, base_allocs, "ignored license text allocated");
+}
+
+#[test]
+fn ignored_license_still_requires_closing_quotes() {
+    for (value, message) in [
+        ("\"missing", "unterminated quoted value in Modelfile"),
+        (
+            "\"\"\"missing\nSYSTEM still inside",
+            "unterminated \"\"\" in Modelfile",
+        ),
+    ] {
+        let text = format!("FROM example\nLICENSE {value}");
+        assert_eq!(parse_modelfile(&text).unwrap_err().to_string(), message);
+    }
 }
