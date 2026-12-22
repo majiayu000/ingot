@@ -239,17 +239,18 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let directive = rest.trim_start();
         let quoted = directive.strip_prefix("\"\"\"");
-        let kind = word.to_ascii_uppercase();
-        match kind.as_str() {
-            "FROM" | "SYSTEM" | "LICENSE" => {
+        let is_from = word.eq_ignore_ascii_case("FROM");
+        let is_system = word.eq_ignore_ascii_case("SYSTEM");
+        match word {
+            _ if is_from || is_system || word.eq_ignore_ascii_case("LICENSE") => {
                 let value = parse_directive_value(rest.trim(), quoted, &mut lines)?;
-                if kind == "FROM" {
+                if is_from {
                     custom.base = value.strip_suffix(":latest").unwrap_or(&value).into();
-                } else if kind == "SYSTEM" {
+                } else if is_system {
                     custom.system = value;
                 }
             }
-            "PARAMETER" => {
+            _ if word.eq_ignore_ascii_case("PARAMETER") => {
                 let (key, raw) = directive
                     .split_once(char::is_whitespace)
                     .ok_or_else(|| invalid(format!("PARAMETER needs a value: {line}")))?;
@@ -277,7 +278,10 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
                 }
             }
             other => {
-                return Err(invalid(format!("Modelfile {other} is not supported")));
+                return Err(invalid(format!(
+                    "Modelfile {} is not supported",
+                    other.to_ascii_uppercase()
+                )));
             }
         }
     }
