@@ -51,3 +51,33 @@ fn saving_custom_metadata_avoids_copying_system_text() {
     assert_eq!(loaded, custom);
     assert_eq!(observed, 0, "saving metadata copied the system text");
 }
+
+#[test]
+fn loading_saved_metadata_moves_the_decoded_system_text() {
+    let root = std::env::temp_dir().join(format!("ingot-custom-load-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let custom = Custom {
+        name: "synthetic".into(),
+        base: "example".into(),
+        system: "x".repeat(PAYLOAD),
+        parameters: json!({"temperature": 0.3, "stop": ["END"]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    save(&root, &custom).unwrap();
+    let bytes = fs::read(root.join("custom/synthetic.json")).unwrap();
+    COUNT.with(|c| c.set(Some(0)));
+    let decoded: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let parse_alloc = COUNT.with(|c| c.replace(None).unwrap());
+    assert_eq!(decoded["system"].as_str().unwrap(), custom.system);
+    COUNT.with(|c| c.set(Some(0)));
+    let actual = load(&root, "synthetic").unwrap().unwrap();
+    let load_alloc = COUNT.with(|c| c.replace(None).unwrap());
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(actual, custom);
+    assert_eq!(
+        load_alloc, parse_alloc,
+        "loading metadata copied decoded system text"
+    );
+}
