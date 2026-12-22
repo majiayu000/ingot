@@ -65,3 +65,47 @@ fn directories_with_json_suffix_do_not_hide_saved_models() {
         assert!(detail.contains("wrong-name"), "{detail}");
     }
 }
+
+#[test]
+fn loading_matches_borrowed_metadata_decoder() {
+    use ingot::models::custom::Custom;
+    use serde_json::{Value, json};
+    let root = Scratch(std::env::temp_dir().join(format!(
+        "ingot-custom-decoder-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    let dir = root.0.join("custom");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sample.json");
+    for value in [
+        json!({"name": "sample", "base": "local"}),
+        json!({"name": "sample", "base": "local", "system": null, "parameters": null}),
+        json!({"name": "sample", "base": "local", "system": "line\nΩ",
+            "parameters": {"stop": ["\n", "END"], "temperature": 0.3},
+            "unused": [1,2]}),
+        json!({"name": "sample", "base": "local", "system": false}),
+        json!({"name": "sample", "base": "local", "parameters": []}),
+        json!({"name": "sample", "base": "local", "parameters": {"unsupported": 1}}),
+        json!({"name": "sample", "base": []}),
+        json!({"name": 9, "base": "local"}),
+        Value::Null,
+        json!([]),
+    ] {
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        match Custom::from_json(&value) {
+            Ok(expected) => {
+                let model = load(&root.0, "sample").unwrap().unwrap();
+                assert_eq!(model, expected);
+                assert_eq!(model.to_json().to_string(), expected.to_json().to_string());
+            }
+            Err(expected) => {
+                let error = load(&root.0, "sample").unwrap_err().to_string();
+                assert_eq!(error, format!("{}: {expected}", path.display()));
+            }
+        }
+    }
+}

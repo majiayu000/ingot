@@ -2,6 +2,7 @@
 //! Each is `ROOT/custom/NAME.json`; no weights are copied.
 use crate::{Result, invalid};
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -74,16 +75,26 @@ fn check_parameter(key: &str, value: &Value) -> Result<()> {
 
 impl Custom {
     pub fn from_json(value: &Value) -> Result<Self> {
-        let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
-        let system = match value.get("system") {
-            None | Some(Value::Null) => String::new(),
-            Some(Value::String(system)) => system.clone(),
+        Self::from_fields(|key| Cow::Borrowed(&value[key]))
+    }
+
+    fn from_fields<'a>(mut field: impl FnMut(&str) -> Cow<'a, Value>) -> Result<Self> {
+        let system = match field("system") {
+            Cow::Borrowed(Value::Null) | Cow::Owned(Value::Null) => String::new(),
+            Cow::Borrowed(Value::String(system)) => system.clone(),
+            Cow::Owned(Value::String(system)) => system,
             _ => return Err(invalid("custom model system must be a string")),
         };
-        let parameters = match value.get("parameters") {
-            None | Some(Value::Null) => Map::new(),
-            Some(Value::Object(parameters)) => parameters.clone(),
+        let parameters = match field("parameters") {
+            Cow::Borrowed(Value::Null) | Cow::Owned(Value::Null) => Map::new(),
+            Cow::Borrowed(Value::Object(parameters)) => parameters.clone(),
+            Cow::Owned(Value::Object(parameters)) => parameters,
             _ => return Err(invalid("custom model parameters must be an object")),
+        };
+        let mut text = |key: &str| match field(key) {
+            Cow::Borrowed(Value::String(text)) => text.clone(),
+            Cow::Owned(Value::String(text)) => text,
+            _ => String::new(),
         };
         let custom = Self {
             name: text("name"),
@@ -112,8 +123,12 @@ impl Custom {
 fn decode_saved_model(bytes: &[u8], source: &Path) -> Result<Custom> {
     let with_path =
         |error: &dyn std::fmt::Display| invalid(format!("{}: {error}", source.display()));
-    let value = serde_json::from_slice(bytes).map_err(|e| with_path(&e))?;
-    let model = Custom::from_json(&value).map_err(|e| with_path(&e))?;
+    let mut value: Value = serde_json::from_slice(bytes).map_err(|e| with_path(&e))?;
+    // Move fields out of the decoded tree instead of copying saved strings and parameters.
+    let model = Custom::from_fields(|key| {
+        Cow::Owned(value.get_mut(key).map(Value::take).unwrap_or(Value::Null))
+    })
+    .map_err(|e| with_path(&e))?;
     if source.file_stem().and_then(|name| name.to_str()) != Some(model.name.as_str()) {
         return Err(invalid(format!(
             "{}: saved model name {:?} does not match its filename",
