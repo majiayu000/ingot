@@ -3,7 +3,11 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 struct CountingAllocator;
-thread_local! { static COUNT: Cell<Option<usize>> = const { Cell::new(None) }; }
+const STOP_SIZE: usize = 131071;
+thread_local! {
+    static COUNT: Cell<Option<usize>> = const { Cell::new(None) };
+    static LARGE: Cell<Option<usize>> = const { Cell::new(None) };
+}
 
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -12,6 +16,13 @@ unsafe impl GlobalAlloc for CountingAllocator {
                 count.set(Some(value + 1));
             }
         });
+        if layout.size() == STOP_SIZE {
+            let _ = LARGE.try_with(|count| {
+                if let Some(value) = count.get() {
+                    count.set(Some(value + 1));
+                }
+            });
+        }
         unsafe { System.alloc(layout) }
     }
 
@@ -84,4 +95,25 @@ fn from_directive_reuses_owned_value() {
     assert_eq!(actual.system, "kept");
     let actual = parse_modelfile("FROM example:Latest\n").unwrap();
     assert_eq!(actual.base, "example:Latest");
+}
+
+#[test]
+fn stop_directive_reuses_owned_string() {
+    let stop = "x".repeat(STOP_SIZE);
+    let text = format!("FROM example\nPARAMETER stop \"{stop}\"\n");
+    LARGE.with(|count| count.set(Some(0)));
+    let parsed = parse_modelfile(&text).unwrap();
+    let copies = LARGE.with(|count| count.replace(None)).unwrap();
+    assert_eq!(parsed.parameters["stop"], serde_json::json!([stop]));
+    eprintln!("large stop allocations: {copies}");
+    assert_eq!(copies, 1);
+
+    let parsed = parse_modelfile(
+        "FROM example\r\nPARAMETER stop \"\"\"first\rsecond\"\"\" \nPARAMETER stop \"#END\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.parameters["stop"],
+        serde_json::json!(["first\nsecond", "#END"])
+    );
 }
