@@ -369,6 +369,9 @@ fn launch(args: &[String]) -> Result<()> {
                     return Err(invalid("--context given more than once"));
                 }
             }
+            _ if arg.starts_with("--") => {
+                return Err(invalid(format!("unknown launch option {arg}")));
+            }
             _ => return Err(invalid(USAGE)),
         }
     }
