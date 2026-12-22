@@ -152,6 +152,12 @@ fn install(args: &[OsString]) -> Result<()> {
     if parsed.get::<usize>("--context")? == Some(0) {
         return Err(invalid("--context must be greater than zero"));
     }
+    if parsed
+        .string("--default")
+        .is_some_and(|name| name.trim().is_empty())
+    {
+        return Err(invalid("--default must not be blank"));
+    }
     if let Some(duration) = parsed.string("--keep-alive") {
         worker::duration(duration)?;
     }
