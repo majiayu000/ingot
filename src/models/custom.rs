@@ -282,10 +282,13 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
         match word {
             _ if is_from || is_system || word.eq_ignore_ascii_case("LICENSE") => {
                 // LICENSE is ignored, but its quoting and line consumption still matter.
-                let value =
+                let mut value =
                     parse_directive_value(rest.trim(), quoted, &mut lines, is_from || is_system)?;
                 if is_from {
-                    custom.base = value.strip_suffix(":latest").unwrap_or(&value).into();
+                    if let Some(base) = value.strip_suffix(":latest") {
+                        value.truncate(base.len());
+                    }
+                    custom.base = value;
                 } else if is_system {
                     custom.system = value;
                 }
