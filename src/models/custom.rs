@@ -307,7 +307,7 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
                     )?;
                     let list = custom.parameters.entry("stop").or_insert_with(|| json!([]));
                     if let Value::Array(list) = list {
-                        list.push(json!(raw));
+                        list.push(Value::String(raw));
                     }
                 } else {
                     let raw = raw.trim_end();
