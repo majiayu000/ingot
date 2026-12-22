@@ -160,7 +160,21 @@ pub fn save(root: &Path, custom: &Custom) -> Result<()> {
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
     }
-    let bytes = serde_json::to_vec_pretty(&custom.to_json()).map_err(io::Error::other)?;
+    // Preserve the saved field order without building a second owned JSON tree.
+    #[derive(serde::Serialize)]
+    struct Saved<'a> {
+        name: &'a str,
+        base: &'a str,
+        system: &'a str,
+        parameters: &'a Map<String, Value>,
+    }
+    let bytes = serde_json::to_vec_pretty(&Saved {
+        name: &custom.name,
+        base: &custom.base,
+        system: &custom.system,
+        parameters: &custom.parameters,
+    })
+    .map_err(io::Error::other)?;
     fs::write(target, bytes)
 }
 
