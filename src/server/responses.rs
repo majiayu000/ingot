@@ -153,8 +153,12 @@ pub(super) fn handle(mut stream: TcpStream, body: &[u8], shared: &Shared) {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let envelope = |status: &str, output: Value, usage: Value| {
-        json!({"id": id, "object": "response", "created_at": created, "status": status,
-            "model": model, "output": output, "usage": usage})
+        let mut response = json!({"id": id, "object": "response", "created_at": created, "status": status,
+            "model": model, "output": output, "usage": usage});
+        if status == "incomplete" {
+            response["incomplete_details"] = json!({"reason": "max_output_tokens"});
+        }
+        response
     };
     let mut content = String::new();
     let mut opened = false;
@@ -217,11 +221,17 @@ pub(super) fn handle(mut stream: TcpStream, body: &[u8], shared: &Shared) {
                 }
             }
             Event::Done {
+                finish,
                 prompt_tokens,
                 completion_tokens,
                 tool_calls,
                 ..
             } => {
+                let status = if finish == "length" {
+                    "incomplete"
+                } else {
+                    "completed"
+                };
                 let usage = json!({"input_tokens": prompt_tokens,
                     "output_tokens": completion_tokens,
                     "total_tokens": prompt_tokens + completion_tokens});
@@ -229,17 +239,13 @@ pub(super) fn handle(mut stream: TcpStream, body: &[u8], shared: &Shared) {
                 if !content.is_empty() {
                     output.push(
                         json!({"type": "message", "id": message, "role": "assistant",
-                        "status": "completed", "content": [{"type": "output_text",
+                        "status": status, "content": [{"type": "output_text",
                             "text": content, "annotations": []}]}),
                     );
                 }
                 output.extend(function_items(&tool_calls, &n.to_string()));
                 if !streaming {
-                    return respond(
-                        &mut stream,
-                        200,
-                        &envelope("completed", json!(output), usage),
-                    );
+                    return respond(&mut stream, 200, &envelope(status, json!(output), usage));
                 }
                 let start = usize::from(!content.is_empty());
                 let mut result = Ok(());
@@ -269,9 +275,13 @@ pub(super) fn handle(mut stream: TcpStream, body: &[u8], shared: &Shared) {
                         )
                     });
                 }
-                let done = envelope("completed", json!(output), usage);
+                let done = envelope(status, json!(output), usage);
                 let _ = result.and_then(|_| {
-                    send(&mut stream, "response.completed", json!({"response": done}))
+                    send(
+                        &mut stream,
+                        &format!("response.{status}"),
+                        json!({"response": done}),
+                    )
                 });
                 return;
             }

@@ -352,3 +352,68 @@ fn ollama_clients_can_check_the_server_is_up() {
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.ends_with("\r\n\r\n"), "{response}");
 }
+
+#[test]
+fn responses_reports_token_limit_instead_of_completed() {
+    for streaming in [false, true] {
+        for (finish, status) in [("length", "incomplete"), ("stop", "completed")] {
+            let (mut client, server) = sockets();
+            let (jobs, queue) = mpsc::sync_channel(MAX_PENDING);
+            let shared = Arc::new(Shared::new(jobs, Served::Fixed("test".into())));
+            let connection = std::thread::spawn(move || handle(server, shared));
+            let body =
+                json!({"input": "hello", "stream": streaming, "max_output_tokens": 2}).to_string();
+            write!(
+                client,
+                "POST /v1/responses HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            let job = job_from(&queue);
+            job.events
+                .send(Event::Started { prompt_tokens: 1 })
+                .unwrap();
+            job.events
+                .send(Event::Delta(crate::openai::Delta {
+                    reasoning: false,
+                    text: "partial".into(),
+                }))
+                .unwrap();
+            job.events
+                .send(Event::Done {
+                    finish,
+                    prompt_tokens: 1,
+                    completion_tokens: 2,
+                    tool_calls: vec![],
+                    stop_sequence: None,
+                })
+                .unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            connection.join().unwrap();
+            assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+            let body = response.split_once("\r\n\r\n").unwrap().1;
+            let result: Value = if streaming {
+                let last = body.trim().split("\n\n").last().unwrap();
+                assert!(
+                    last.starts_with(&format!("event: response.{status}\n")),
+                    "{last}"
+                );
+                let data: Value =
+                    serde_json::from_str(last.split_once("\ndata: ").unwrap().1).unwrap();
+                data["response"].clone()
+            } else {
+                serde_json::from_str(body).unwrap()
+            };
+            assert_eq!(result["status"], status);
+            assert_eq!(result["output"][0]["status"], status);
+            assert_eq!(result["output"][0]["content"][0]["text"], "partial");
+            assert_eq!(result["usage"]["output_tokens"], 2);
+            if finish == "length" {
+                assert_eq!(result["incomplete_details"]["reason"], "max_output_tokens");
+            } else {
+                assert!(result["incomplete_details"].is_null());
+            }
+        }
+    }
+}
