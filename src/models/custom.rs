@@ -318,7 +318,11 @@ pub fn parse_modelfile(text: &str) -> Result<Custom> {
                     let number: Value = serde_json::from_str(raw)
                         .map_err(|_| invalid(format!("{key} must be a number")))?;
                     check_parameter(key, &number)?;
-                    custom.parameters.insert(key.into(), number);
+                    if let Some(previous) = custom.parameters.get_mut(key) {
+                        *previous = number;
+                    } else {
+                        custom.parameters.insert(key.into(), number);
+                    }
                 }
             }
             other => {
