@@ -318,3 +318,77 @@ fn text_stream_routes_a_think_block_the_reply_opens() {
     assert_eq!(out, [(true, "r".into()), (true, "\n".into())]);
     assert_eq!(s.tool_text, "<tool_call>\n<function=f>");
 }
+
+#[test]
+fn custom_model_token_default_respects_both_request_aliases() {
+    use crate::models::custom::{apply, parse_modelfile};
+
+    let custom = parse_modelfile("FROM m\nPARAMETER num_predict 5\n").unwrap();
+    let mut failures = Vec::new();
+    for (fields, expected) in [
+        (json!({}), 5),
+        (json!({"max_tokens": 7}), 7),
+        (json!({"max_completion_tokens": 9}), 9),
+        (json!({"max_tokens": null, "max_completion_tokens": 9}), 9),
+        (json!({"max_completion_tokens": null}), 5),
+        (
+            json!({"max_tokens": null, "max_completion_tokens": null}),
+            5,
+        ),
+        (json!({"max_tokens": 7, "max_completion_tokens": null}), 7),
+    ] {
+        let mut request = json!({"model": "custom",
+            "messages": [{"role": "user", "content": "hello"}]});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        apply(&custom, &mut request);
+        match chat(&request.to_string()) {
+            Ok(parsed) if parsed.max_tokens == Some(expected) => {}
+            other => failures.push(format!("{fields}: expected {expected}, got {other:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn custom_token_default_preserves_explicit_request_errors_and_text_completions() {
+    use crate::models::custom::{apply, parse_modelfile};
+
+    let custom = parse_modelfile("FROM m\nPARAMETER num_predict 5\n").unwrap();
+    let mut request = json!({"model": "custom",
+        "messages": [{"role": "user", "content": "hello"}],
+        "max_tokens": 7, "max_completion_tokens": 9});
+    apply(&custom, &mut request);
+    assert!(
+        chat(&request.to_string())
+            .unwrap_err()
+            .message
+            .contains("give only one")
+    );
+
+    let mut invalid = json!({"model": "custom",
+        "messages": [{"role": "user", "content": "hello"}],
+        "max_completion_tokens": 0});
+    apply(&custom, &mut invalid);
+    assert!(
+        chat(&invalid.to_string())
+            .unwrap_err()
+            .message
+            .contains("at least 1")
+    );
+
+    let mut request = json!({"model": "custom", "prompt": "hello"});
+    apply(&custom, &mut request);
+    assert_eq!(
+        completion(&request.to_string()).unwrap().max_tokens,
+        Some(5)
+    );
+    let mut request = json!({"model": "custom", "prompt": "hello", "max_tokens": 8});
+    apply(&custom, &mut request);
+    assert_eq!(
+        completion(&request.to_string()).unwrap().max_tokens,
+        Some(8)
+    );
+}
