@@ -353,6 +353,14 @@ pub fn apply(custom: &Custom, request: &mut Value) {
     }
     for (key, value) in &custom.parameters {
         let key = if key == "num_predict" {
+            // OpenAI's two token-limit fields are aliases. A non-null
+            // completion limit is an explicit override of the saved default.
+            if request
+                .get("max_completion_tokens")
+                .is_some_and(|v| !v.is_null())
+            {
+                continue;
+            }
             "max_tokens"
         } else {
             key
