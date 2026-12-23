@@ -392,3 +392,52 @@ fn custom_token_default_preserves_explicit_request_errors_and_text_completions()
         Some(8)
     );
 }
+
+#[test]
+fn custom_integer_parameters_are_rejected_before_saving() {
+    use crate::models::custom::{Custom, parse_modelfile};
+
+    let mut failures = Vec::new();
+    for (key, value) in [
+        ("top_k", json!(1.5)),
+        ("top_k", json!(-1)),
+        ("num_ctx", json!(4096.5)),
+        ("num_ctx", json!(-1)),
+        ("num_predict", json!(2.5)),
+        ("num_predict", json!(-1)),
+        ("num_predict", json!(0)),
+    ] {
+        let mut metadata = json!({"name": "sample", "base": "m", "parameters": {}});
+        metadata["parameters"][key] = value.clone();
+        for (source, result) in [
+            ("metadata", Custom::from_json(&metadata)),
+            (
+                "Modelfile",
+                parse_modelfile(&format!("FROM m\nPARAMETER {key} {value}\n")),
+            ),
+        ] {
+            if !result.is_err_and(|error| error.to_string().contains(key)) {
+                failures.push(format!("{source}: accepted or misdiagnosed {key}={value}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn valid_custom_integer_defaults_parse_in_chat_requests() {
+    use crate::models::custom::{apply, parse_modelfile};
+
+    let custom = parse_modelfile(
+        "FROM m\nPARAMETER top_k 0\nPARAMETER num_ctx 4096\nPARAMETER num_predict 1\nPARAMETER seed -1\nPARAMETER temperature 0.3\n",
+    )
+    .unwrap();
+    let mut request = json!({"model":"sample","messages":[{"role":"user","content":"hi"}]});
+    apply(&custom, &mut request);
+    let parsed = chat(&request.to_string()).unwrap();
+    assert_eq!(parsed.sampling.top_k, 0);
+    assert_eq!(parsed.context, Some(4096));
+    assert_eq!(parsed.max_tokens, Some(1));
+    assert_eq!(parsed.sampling.seed, u64::MAX);
+    assert_eq!(parsed.sampling.temperature, 0.3);
+}
