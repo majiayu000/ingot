@@ -71,14 +71,18 @@ fn loopback(host: &str) -> bool {
     };
     matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
-pub(super) fn read_request(stream: &mut TcpStream) -> std::result::Result<HttpRequest, ApiError> {
+fn read_head(stream: &mut impl Read) -> std::result::Result<(Vec<u8>, usize), ApiError> {
     let mut buf = vec![];
     let mut chunk = [0u8; 8192];
     let end = loop {
         if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            if i > MAX_HEADER {
+                return Err(ApiError::new(431, "request headers too large"));
+            }
             break i;
         }
-        if buf.len() > MAX_HEADER {
+        // A valid separator may begin exactly at MAX_HEADER and straddle reads.
+        if buf.len() >= MAX_HEADER + 4 {
             return Err(ApiError::new(431, "request headers too large"));
         }
         match stream.read(&mut chunk) {
@@ -86,6 +90,12 @@ pub(super) fn read_request(stream: &mut TcpStream) -> std::result::Result<HttpRe
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
         }
     };
+    Ok((buf, end))
+}
+
+pub(super) fn read_request(stream: &mut TcpStream) -> std::result::Result<HttpRequest, ApiError> {
+    let (buf, end) = read_head(stream)?;
+    let mut chunk = [0u8; 8192];
     let head = std::str::from_utf8(&buf[..end])
         .map_err(|_| ApiError::new(400, "headers must be UTF-8"))?;
     let mut lines = head.split("\r\n");
@@ -209,4 +219,26 @@ pub(super) fn disconnected(stream: &TcpStream) -> bool {
         Err(e) => e.kind() != ErrorKind::WouldBlock,
     };
     gone || stream.set_nonblocking(false).is_err()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn split_separator_at_header_limit() {
+        for split in 1..4 {
+            // Chain guarantees a read boundary within the four-byte delimiter.
+            let mut first = vec![b'x'; MAX_HEADER];
+            first.extend_from_slice(&b"\r\n\r\n"[..split]);
+            let mut reader = first.as_slice().chain(&b"\r\n\r\nbody"[split..]);
+            let (buf, end) = read_head(&mut reader).unwrap();
+            assert_eq!(end, MAX_HEADER);
+            assert_eq!(&buf[end + 4..], b"body");
+        }
+        let mut raw = vec![b'x'; MAX_HEADER + 1];
+        raw.extend_from_slice(b"\r\n\r\n");
+        assert_eq!(read_head(&mut raw.as_slice()).err().unwrap().status, 431);
+        let raw = vec![b'x'; MAX_HEADER + 4];
+        assert_eq!(read_head(&mut raw.as_slice()).err().unwrap().status, 431);
+    }
 }
