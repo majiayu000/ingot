@@ -258,6 +258,26 @@ fn reads_http_requests_and_rejects_bad_framing() {
     assert_eq!(status(b"GARBAGE\r\n\r\n"), Some(400));
     assert_eq!(status(b"GET / HTTP/2\r\n\r\n"), Some(400));
 }
+#[test]
+fn request_header_limit_excludes_delimiter_and_body() {
+    const LIMIT: usize = 64 * 1024;
+    let prefix = b"POST / HTTP/1.1\r\nContent-Length: 4\r\nX-Pad: ";
+    for length in [LIMIT - 1, LIMIT, LIMIT + 1, LIMIT + 100] {
+        let mut raw = prefix.to_vec();
+        raw.resize(length, b'x');
+        raw.extend_from_slice(b"\r\n\r\nbody");
+        let result = exchange(&raw);
+        if length <= LIMIT {
+            assert_eq!(result.unwrap().body, b"body", "header length {length}");
+        } else {
+            assert_eq!(
+                result.err().map(|e| e.status),
+                Some(431),
+                "header length {length}"
+            );
+        }
+    }
+}
 fn get(shared: Arc<Shared>, request: &str) -> String {
     let (mut client, server) = sockets();
     client.write_all(request.as_bytes()).unwrap();
