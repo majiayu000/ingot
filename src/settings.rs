@@ -25,16 +25,31 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let temporary = path.with_extension("tmp");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temporary)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&temporary, path)
+    // Each writer owns its temporary inode. Sharing one *.tmp path lets
+    // overlapping writes truncate one another or rename a still-open file.
+    static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let (temporary, mut file) = loop {
+        let number = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temporary = path.with_extension(format!("tmp-{}-{number}", std::process::id()));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+        {
+            Ok(file) => break (temporary, file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let result = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
 fn defaults() -> Value {
@@ -141,6 +156,101 @@ pub fn save_chats(bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn scratch(name: &str) -> PathBuf {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ingot-{name}-{}-{nonce}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn concurrent_private_replacements_are_complete() {
+        let dir = scratch("private-concurrent");
+        let path = dir.join("chats.json");
+        let payloads: Vec<_> = (0..12)
+            .map(|i| vec![b'A' + i; 1024 * 1024 + i as usize])
+            .collect();
+        let barrier = std::sync::Barrier::new(payloads.len());
+        let results = std::thread::scope(|scope| {
+            let workers: Vec<_> = payloads
+                .iter()
+                .map(|payload| {
+                    let (path, barrier) = (&path, &barrier);
+                    scope.spawn(move || {
+                        barrier.wait();
+                        write_private(path, payload)
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let final_bytes = fs::read(&path).unwrap();
+        let files = fs::read_dir(&dir).unwrap().count();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(results.iter().all(Result::is_ok), "{results:?}");
+        assert!(payloads.contains(&final_bytes));
+        assert_eq!(files, 1);
+    }
+
+    #[test]
+    fn replacing_private_file_does_not_reuse_a_stale_temp() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("private-stale");
+        let path = dir.join("settings.json");
+        let stale = path.with_extension("tmp");
+        fs::write(&path, b"old synthetic settings").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(&stale, b"previous temporary data").unwrap();
+        fs::set_permissions(&stale, fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&path, b"new synthetic settings").unwrap();
+        let current = fs::read(&path).unwrap();
+        let stale_contents = fs::read(&stale);
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o077;
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(current, b"new synthetic settings");
+        assert_eq!(mode, 0, "owner-only private file");
+        assert_eq!(stale_contents.unwrap(), b"previous temporary data");
+    }
+
+    #[test]
+    fn failed_private_replace_cleans_up_its_temporary_file() {
+        let dir = scratch("private-cleanup");
+        let path = dir.join("settings.json");
+        fs::create_dir(&path).unwrap();
+        let result = write_private(&path, b"new synthetic settings");
+        let unchanged = path.is_dir();
+        let files = fs::read_dir(&dir).unwrap().count();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(result.is_err());
+        assert!(unchanged);
+        assert_eq!(files, 1);
+    }
+
+    #[test]
+    fn replacing_private_file_does_not_touch_a_stale_symlink() {
+        use std::os::unix::fs::symlink;
+        let dir = scratch("private-link");
+        let path = dir.join("settings.json");
+        let stale = path.with_extension("tmp");
+        let unrelated = dir.join("unrelated");
+        fs::write(&unrelated, b"unrelated synthetic data").unwrap();
+        symlink(&unrelated, &stale).unwrap();
+        write_private(&path, b"new synthetic settings").unwrap();
+        let actual = fs::read(&path).unwrap();
+        let unchanged = fs::read(&unrelated).unwrap();
+        let still_link = stale.is_symlink();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(actual, b"new synthetic settings");
+        assert_eq!(unchanged, b"unrelated synthetic data");
+        assert!(still_link);
+    }
+
     #[test]
     fn values_are_checked() {
         assert!(check("port", &json!(11435)).is_ok());
