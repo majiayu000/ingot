@@ -58,7 +58,8 @@ pub(super) fn handle(mut stream: TcpStream, request: &HttpRequest, shared: &Shar
             method,
             "/api/version" | "/api/tags" | "/api/ps" | "/api/catalog" | "/api/show" | "/api/delete"
             | "/api/pull" | "/api/chat" | "/api/generate" | "/api/create" | "/api/copy"
-            | "/api/settings" | "/api/chats" | "/api/extract" | "/api/search" | "/api/model",
+            | "/api/settings" | "/api/chats" | "/api/extract" | "/api/search" | "/api/model"
+            | "/api/apps" | "/api/update" | "/api/search/files",
         ) => Err(ApiError::new(405, format!("method {method} not allowed"))),
         (_, path) => Err(ApiError::new(404, format!("unknown endpoint {path}"))),
     };
