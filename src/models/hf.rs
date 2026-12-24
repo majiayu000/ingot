@@ -10,6 +10,20 @@ use std::path::{Path, PathBuf};
 pub const PREFIX: &str = "hf:";
 const DEFAULT_REVISION: &str = "main";
 
+/// A conventional numbered GGUF shard, retaining the path's prefix.
+/// Other GGUF filenames are literal names, even when they resemble splits.
+pub(crate) fn split_parts(path: &str) -> Option<(&str, &str, &str)> {
+    let (left, count) = path.strip_suffix(".gguf")?.rsplit_once("-of-")?;
+    let (base, index) = left.rsplit_once('-')?;
+    // Five decimal digits sort numerically.
+    let valid = [index, count]
+        .iter()
+        .all(|s| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit()))
+        && index != "00000"
+        && index <= count;
+    valid.then_some((base, index, count))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Spec {
     pub repo: String,
@@ -50,24 +64,11 @@ impl Spec {
 
     /// Repository paths of every shard, the first shard first.
     pub fn shard_paths(&self) -> Vec<String> {
-        let (dir, name) = match self.path.rsplit_once('/') {
-            Some((dir, name)) => (format!("{dir}/"), name),
-            None => (String::new(), self.path.as_str()),
-        };
-        let split = name
-            .strip_suffix(".gguf")
-            .and_then(|stem| stem.rsplit_once("-of-"))
-            .and_then(|(left, count)| Some((left.rsplit_once('-')?, count)))
-            .filter(|((_, index), count)| {
-                [index, count]
-                    .iter()
-                    .all(|s| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit()))
-            });
-        match split {
-            Some(((base, _), count)) => {
+        match split_parts(&self.path) {
+            Some((base, _, count)) => {
                 let n: u32 = count.parse().unwrap_or(0);
                 (1..=n)
-                    .map(|i| format!("{dir}{base}-{i:05}-of-{count}.gguf"))
+                    .map(|i| format!("{base}-{i:05}-of-{count}.gguf"))
                     .collect()
             }
             None => vec![self.path.clone()],
