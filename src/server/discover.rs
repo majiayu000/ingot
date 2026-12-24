@@ -20,14 +20,25 @@ fn remote(e: std::io::Error) -> ApiError {
 }
 
 fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let unreserved = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
+    // UTF-8 is escaped byte by byte. Reserve the final size once instead of
+    // allocating a short String for each byte, including unreserved ASCII.
+    let capacity = text
+        .bytes()
+        .map(|b| if unreserved(b) { 1 } else { 3 })
+        .sum();
+    let mut out = String::with_capacity(capacity);
+    for b in text.bytes() {
+        if unreserved(b) {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 15) as usize] as char);
+        }
+    }
+    out
 }
 
 /// `GET /api/search?q=`: GGUF repositories, most downloaded first.
@@ -188,6 +199,40 @@ pub(super) fn private(method: &str, path: &str, body: &[u8]) -> Result<Value, Ap
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Counter;
+    thread_local! {
+        static ALLOCS: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+    unsafe impl GlobalAlloc for Counter {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let _ = ALLOCS.try_with(|count| {
+                if let Some(n) = count.get() {
+                    count.set(Some(n + 1));
+                }
+            });
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+    #[global_allocator]
+    static COUNTING_ALLOCATOR: Counter = Counter;
+
+    #[test]
+    fn search_encoding_uses_no_per_byte_allocations() {
+        let query = "qwen-._~ /?é😀&=".repeat(256);
+        let expected = "qwen-._~%20%2F%3F%C3%A9%F0%9F%98%80%26%3D".repeat(256);
+        ALLOCS.with(|count| count.set(Some(0)));
+        let actual = encode(&query);
+        let count = ALLOCS.with(|count| count.replace(None)).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(count, 1, "search encoding allocations: {count}");
+    }
+
     #[test]
     fn shards_are_named_by_the_first_one() {
         assert_eq!(
