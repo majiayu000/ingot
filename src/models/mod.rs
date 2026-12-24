@@ -486,6 +486,26 @@ pub fn resolve(manifest: &Manifest, arg: &str, root: &Path) -> Result<Resolved> 
         let model = spec?.resolve(root)?;
         return Ok(Resolved { model, draft: None });
     }
+    // A directly named file only needs the model cache when looking up
+    // a manifest-linked draft. An unavailable cache must not prevent use
+    // of an otherwise independent local file.
+    let path = Path::new(arg);
+    let explicit = path.is_file();
+    let known_path = if explicit {
+        let name = path.file_name().and_then(|n| n.to_str());
+        manifest
+            .models
+            .iter()
+            .find(|m| m.kind == Kind::Main && Some(m.files[0].name()) == name)
+    } else {
+        None
+    };
+    if explicit && known_path.and_then(|m| m.draft.as_ref()).is_none() {
+        return Ok(Resolved {
+            model: path.to_path_buf(),
+            draft: None,
+        });
+    }
     let found = locate(root, &manifest.file_names())?;
     let primary = |m: &Model| {
         let files = colocated(&found, m);
@@ -495,15 +515,9 @@ pub fn resolve(manifest: &Manifest, arg: &str, root: &Path) -> Result<Resolved> 
             None
         }
     };
-    let path = Path::new(arg);
     let (model, known) =
-        if path.is_file() {
-            let name = path.file_name().and_then(|n| n.to_str());
-            let known = manifest
-                .models
-                .iter()
-                .find(|m| m.kind == Kind::Main && Some(m.files[0].name()) == name);
-            (path.to_path_buf(), known)
+        if explicit {
+            (path.to_path_buf(), known_path)
         } else {
             let m = manifest
                 .get(arg)
