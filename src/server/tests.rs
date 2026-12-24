@@ -471,3 +471,38 @@ fn ollama_malformed_input_is_not_a_load_request() {
         assert!(error["error"].as_str().unwrap().contains(field));
     }
 }
+
+#[test]
+fn discovery_routes_report_wrong_methods_without_running_them() {
+    let (jobs, _queue) = mpsc::sync_channel(MAX_PENDING);
+    let shared = Arc::new(Shared::new(jobs, Served::Fixed("test".into())));
+    let mut wrong = Vec::new();
+    for (path, expected) in [
+        ("/api/apps", 405),
+        ("/api/update", 405),
+        ("/api/search/files?repo=owner/name", 405),
+        ("/api/search?q=synthetic", 405),
+        ("/api/version", 405),
+        ("/api/missing", 404),
+        ("/api/search/file", 404),
+    ] {
+        for method in ["POST", "PUT", "DELETE"] {
+            let request = format!("{method} {path} HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+            let response = get(shared.clone(), &request);
+            let status = response
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse::<u16>()
+                .unwrap();
+            let body: Value =
+                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            if status != expected
+                || (expected == 405 && body["error"] != format!("method {method} not allowed"))
+            {
+                wrong.push((method, path, status, body));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
