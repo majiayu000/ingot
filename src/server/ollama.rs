@@ -353,15 +353,19 @@ fn load_or_unload(body: &Value, name: &str, shared: &Shared) -> Result<&'static 
 }
 
 /// A request without input only controls whether the model stays loaded.
-fn load_only(body: &Value, chat: bool) -> bool {
+fn load_only(body: &Value, chat: bool) -> Result<bool, ApiError> {
     if chat {
-        body.get("messages")
-            .and_then(Value::as_array)
-            .is_none_or(Vec::is_empty)
+        match body.get("messages") {
+            None | Some(Value::Null) => Ok(true),
+            Some(Value::Array(messages)) => Ok(messages.is_empty()),
+            Some(_) => Err(ApiError::new(400, "messages must be an array")),
+        }
     } else {
-        body.get("prompt")
-            .and_then(Value::as_str)
-            .is_none_or(str::is_empty)
+        match body.get("prompt") {
+            None | Some(Value::Null) => Ok(true),
+            Some(Value::String(prompt)) => Ok(prompt.is_empty()),
+            Some(_) => Err(ApiError::new(400, "prompt must be a string")),
+        }
     }
 }
 
@@ -408,7 +412,11 @@ fn generate(mut stream: TcpStream, body: &[u8], shared: &Shared, chat: bool) {
         }
         value
     };
-    if load_only(&body, chat) {
+    let load = match load_only(&body, chat) {
+        Ok(load) => load,
+        Err(e) => return fail(&mut stream, e),
+    };
+    if load {
         return match load_or_unload(&body, &name, shared) {
             Ok(reason) => {
                 let mut value = piece("", None);
@@ -572,8 +580,19 @@ mod tests {
     }
     #[test]
     fn empty_requests_only_load() {
-        assert!(load_only(&json!({"model": "m"}), true));
-        assert!(load_only(&json!({"prompt": ""}), false));
-        assert!(!load_only(&json!({"prompt": "x"}), false));
+        assert!(load_only(&json!({"model": "m"}), true).unwrap());
+        assert!(load_only(&json!({"messages": null}), true).unwrap());
+        assert!(load_only(&json!({"messages": []}), true).unwrap());
+        assert!(
+            !load_only(
+                &json!({"messages": [{"role": "user", "content": "x"}]}),
+                true
+            )
+            .unwrap()
+        );
+        assert!(load_only(&json!({"prompt": ""}), false).unwrap());
+        assert!(load_only(&json!({"model": "m"}), false).unwrap());
+        assert!(load_only(&json!({"prompt": null}), false).unwrap());
+        assert!(!load_only(&json!({"prompt": "x"}), false).unwrap());
     }
 }

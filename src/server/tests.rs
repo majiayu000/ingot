@@ -417,3 +417,37 @@ fn responses_reports_token_limit_instead_of_completed() {
         }
     }
 }
+
+#[test]
+fn ollama_malformed_input_is_not_a_load_request() {
+    for (path, field, invalid) in [
+        ("/api/chat", "messages", json!({})),
+        ("/api/chat", "messages", json!("")),
+        ("/api/chat", "messages", json!(0)),
+        ("/api/generate", "prompt", json!([])),
+        ("/api/generate", "prompt", json!({})),
+        ("/api/generate", "prompt", json!(false)),
+    ] {
+        let (mut client, server) = sockets();
+        let (jobs, queue) = mpsc::sync_channel(1);
+        // No worker and no model: a request that tries to enqueue work gets 503.
+        drop(queue);
+        let shared = Arc::new(Shared::new(jobs, Served::Fixed("test".into())));
+        let mut body = json!({"model": "test"});
+        body[field] = invalid;
+        let body = body.to_string();
+        write!(
+            client,
+            "POST {path} HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        handle(server, shared);
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 400"), "{body}: {response}");
+        let error: Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert!(error["error"].as_str().unwrap().contains(field));
+    }
+}
