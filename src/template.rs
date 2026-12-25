@@ -29,7 +29,7 @@ fn message_value(m: &Message) -> Value {
         v["tool_calls"] = m
             .tool_calls
             .iter()
-            .map(|c| json!({"type": "function", "function": {"name": c.name, "arguments": Value::Object(c.arguments.clone())}}))
+            .map(|c| json!({"type": "function", "function": {"name": c.name, "arguments": c.arguments}}))
             .collect();
     }
     v
