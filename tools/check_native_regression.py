@@ -73,7 +73,7 @@ def main():
         if not row["bitwise_identical"]:
             raise ValueError(f"native logits changed at {name}: max_abs={row['max_abs_error']}")
         if not name.endswith("-long"):
-            grouped = [1, 2, 4, 8, count]
+            grouped = [n for n in (1, 2, 4, 8) if n < count] + [count]
             prefix = a.output / f"{name}-B-grouped"
             logits = prefix.with_suffix(".f32")
             command = [report["binaries"]["B"]["path"], str(a.model), str(a.budget_gib),

@@ -49,7 +49,7 @@ class NativeRegressionSelection(unittest.TestCase):
     def test_non_object_does_not_create_output_directory(self):
         self.reject([], "corpus must be a JSON object")
 
-    def successful_run(self, name, *, include_long, count, expected_positions):
+    def successful_run(self, name, *, include_long, count, expected_positions, expected_grouped=None):
         token_file = self.root / "tokens.u32"
         token_file.write_bytes(struct.pack(f"<{count}I", *([7] * count)))
         self.corpus.write_text(json.dumps({
@@ -64,6 +64,9 @@ class NativeRegressionSelection(unittest.TestCase):
 
         def synthetic_compare(command, **kwargs):
             positions = list(map(int, command[-2].split(",")))
+            # Mirror the native validator's checkpoint contract before emitting synthetic logits.
+            self.assertTrue(all(a < b <= count for a, b in zip([0, *positions], positions)),
+                            f"invalid checkpoints for {count} tokens: {positions}")
             Path(command[-1]).write_bytes(b"".join(struct.pack("<ff", n, n + 0.25)
                                                   for n in positions))
             calls.append(positions)
@@ -81,10 +84,26 @@ class NativeRegressionSelection(unittest.TestCase):
         self.assertEqual(calls[:2], [expected_positions, expected_positions])
         self.assertEqual(len(calls), 2 if include_long else 3)
         self.assertEqual("grouped" in row, not include_long)
+        if not include_long:
+            self.assertEqual(calls[2], expected_grouped)
+            self.assertEqual(row["grouped"]["checkpoints"], expected_grouped)
+            self.assertTrue(row["grouped"]["bitwise_identical"])
 
     def test_ordinary_cases_still_report_and_compare_grouped_output(self):
         self.successful_run("qwen-small", include_long=False, count=9,
-                            expected_positions=list(range(1, 10)))
+                            expected_positions=list(range(1, 10)), expected_grouped=[1, 2, 4, 8, 9])
+
+    def test_single_token_runs_one_grouped_checkpoint(self):
+        self.successful_run("qwen-one", include_long=False, count=1,
+                            expected_positions=[1], expected_grouped=[1])
+
+    def test_short_case_stops_at_its_final_token(self):
+        self.successful_run("qwen-five", include_long=False, count=5,
+                            expected_positions=[1, 2, 3, 4, 5], expected_grouped=[1, 2, 4, 5])
+
+    def test_boundary_case_does_not_repeat_the_final_token(self):
+        self.successful_run("qwen-eight", include_long=False, count=8,
+                            expected_positions=list(range(1, 9)), expected_grouped=[1, 2, 4, 8])
 
     def test_long_flag_runs_matching_long_cases(self):
         self.successful_run("qwen-sample-long", include_long=True, count=2112,
