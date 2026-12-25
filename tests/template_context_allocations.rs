@@ -82,3 +82,31 @@ fn moved_context_preserves_mixed_role_and_tool_values() {
     assert_eq!(&pieces[2..], ["True", "low", "START", "STOP"]);
     assert_eq!(inputs, before);
 }
+
+#[test]
+fn rendering_avoids_cloning_tool_argument_objects() {
+    use ingot::tools::ToolCall;
+    use serde_json::json;
+    let template = ChatTemplate::new(
+        "{{ messages[0].tool_calls[0].function.arguments.payload | length }}".into(),
+        "".into(),
+        "".into(),
+    );
+    let mut assistant = Message::new(Role::Assistant, "");
+    assistant.tool_calls.push(ToolCall {
+        name: "lookup".into(),
+        arguments: json!({"payload": "x".repeat(PAYLOAD), "nested": [null, {"ok": true}]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    });
+    let messages = [assistant];
+    let before = messages.clone();
+    COUNT.with(|c| c.set(Some(0)));
+    let output = template.render(&messages, &[], None).unwrap();
+    let measured = COUNT.with(|c| c.replace(None).unwrap());
+    assert_eq!(output, PAYLOAD.to_string());
+    assert_eq!(messages, before);
+    eprintln!("argument-sized allocations={measured}");
+    assert_eq!(measured, 1, "context assembly copied tool arguments twice");
+}
