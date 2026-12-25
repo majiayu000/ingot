@@ -115,13 +115,15 @@ impl ChatTemplate {
         }
         let level = thinking.unwrap_or(Thinking::Off);
         let mut context = json!({
-            "messages": messages,
+            "messages": Value::Null,
             "tools": if tools.is_empty() { Value::Null } else { json!(tools) },
             "add_generation_prompt": true,
             "enable_thinking": level != Thinking::Off,
             "bos_token": self.bos,
             "eos_token": self.eos,
         });
+        // The message values are already owned JSON; move them into the context.
+        context["messages"] = Value::Array(messages);
         if level != Thinking::Off {
             context["reasoning_effort"] = json!(level.name());
         }
