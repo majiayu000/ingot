@@ -207,7 +207,7 @@ fn message(item: &Value) -> Value {
                 .map(image_part)
                 .collect();
             parts.push(json!({"type": "text", "text": text}));
-            json!(parts)
+            Value::Array(parts)
         }
         None => text,
     };
@@ -228,7 +228,7 @@ fn message(item: &Value) -> Value {
                     "name": function.and_then(|f| f.get("name")), "arguments": arguments}})
             })
             .collect();
-        out.insert("tool_calls".into(), json!(calls));
+        out.insert("tool_calls".into(), Value::Array(calls));
     }
     Value::Object(out)
 }
@@ -243,7 +243,7 @@ fn translate(body: &Value, endpoint_chat: bool) -> (Value, bool) {
     } else if endpoint_chat {
         let items = body.get("messages").and_then(Value::as_array);
         let list: Vec<_> = items.into_iter().flatten().map(message).collect();
-        out.insert("messages".into(), json!(list));
+        out.insert("messages".into(), Value::Array(list));
     } else {
         let mut list = vec![];
         let system = body.get("system").and_then(Value::as_str);
@@ -255,7 +255,7 @@ fn translate(body: &Value, endpoint_chat: bool) -> (Value, bool) {
             user["images"] = images.clone();
         }
         list.push(message(&user));
-        out.insert("messages".into(), json!(list));
+        out.insert("messages".into(), Value::Array(list));
     }
     if let Some(tools) = body.get("tools").filter(|t| !t.is_null()) {
         out.insert("tools".into(), tools.clone());
@@ -527,6 +527,27 @@ mod tests {
         let at = |s| UNIX_EPOCH + std::time::Duration::from_secs(s);
         assert_eq!(timestamp(at(0)), "1970-01-01T00:00:00Z");
         assert_eq!(timestamp(at(1_709_210_096)), "2024-02-29T12:34:56Z");
+    }
+    #[test]
+    fn translation_does_not_copy_constructed_message_arrays() {
+        use super::super::discover::tests::ALLOCS;
+        let entry = json!({"role": "assistant", "content": "hello 世界",
+            "images": ["/9j/abcd", "iVBORw0KGgo="],
+            "tool_calls": [{"function": {"name": "lookup", "arguments": {"id": 42}}}]});
+        let request = json!({"messages": vec![entry; 256]});
+        let expected_entry = json!({"role": "assistant", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/abcd"}},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}},
+            {"type": "text", "text": "hello 世界"}],
+            "tool_calls": [{"id": "call_0", "type": "function",
+                "function": {"name": "lookup", "arguments": "{\"id\":42}"}}]});
+        let expected = json!({"messages": vec![expected_entry; 256]});
+        ALLOCS.with(|count| count.set(Some(0)));
+        let actual = translate(&request, true);
+        let count = ALLOCS.with(|count| count.replace(None)).unwrap();
+        assert_eq!(actual, (expected, true));
+        eprintln!("translation allocations: {count}");
+        assert!(count <= 14000, "translation allocations: {count}");
     }
     #[test]
     fn messages_become_openai_messages() {
