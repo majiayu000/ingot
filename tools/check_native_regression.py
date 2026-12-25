@@ -13,6 +13,11 @@ import time
 import numpy as np
 
 
+def artifact_paths(directory, stem):
+    # Dots in a corpus case name are part of the stem, not an extension.
+    return tuple(directory / f"{stem}.{ext}" for ext in ("f32", "stdout", "stderr"))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for key in ["baseline", "candidate", "model", "corpus", "output"]:
@@ -47,13 +52,12 @@ def main():
                "input_sha256": hashlib.sha256(tokens.read_bytes()).hexdigest(), "arms": []}
         report["runs"].append(row)
         for arm in ["A", "B"]:
-            prefix = a.output / f"{name}-{arm}"
-            logits = prefix.with_suffix(".f32")
+            logits, stdout, stderr = artifact_paths(a.output, f"{name}-{arm}")
             command = ["/usr/bin/time", "-l", report["binaries"][arm]["path"], str(a.model),
                        str(a.budget_gib), str(context), str(tokens), ",".join(map(str, checkpoints)), str(logits)]
             print(f"starting {name}-{arm}", flush=True)
             start = time.time()
-            with prefix.with_suffix(".stdout").open("w") as out, prefix.with_suffix(".stderr").open("w") as err:
+            with stdout.open("w") as out, stderr.open("w") as err:
                 result = subprocess.run(command, stdout=out, stderr=err)
             row["arms"].append({"arm": arm, "command": command, "returncode": result.returncode,
                                 "elapsed_seconds": time.time() - start})
@@ -74,11 +78,10 @@ def main():
             raise ValueError(f"native logits changed at {name}: max_abs={row['max_abs_error']}")
         if not name.endswith("-long"):
             grouped = [n for n in (1, 2, 4, 8) if n < count] + [count]
-            prefix = a.output / f"{name}-B-grouped"
-            logits = prefix.with_suffix(".f32")
+            logits, stdout, stderr = artifact_paths(a.output, f"{name}-B-grouped")
             command = [report["binaries"]["B"]["path"], str(a.model), str(a.budget_gib),
                        str(context), str(tokens), ",".join(map(str, grouped)), str(logits)]
-            with prefix.with_suffix(".stdout").open("w") as out, prefix.with_suffix(".stderr").open("w") as err:
+            with stdout.open("w") as out, stderr.open("w") as err:
                 result = subprocess.run(command, stdout=out, stderr=err)
             row["grouped"] = {"command": command, "returncode": result.returncode, "checkpoints": grouped}
             (a.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

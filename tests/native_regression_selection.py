@@ -67,8 +67,12 @@ class NativeRegressionSelection(unittest.TestCase):
             # Mirror the native validator's checkpoint contract before emitting synthetic logits.
             self.assertTrue(all(a < b <= count for a, b in zip([0, *positions], positions)),
                             f"invalid checkpoints for {count} tokens: {positions}")
-            Path(command[-1]).write_bytes(b"".join(struct.pack("<ff", n, n + 0.25)
-                                                  for n in positions))
+            # examples/validate.rs creates the logits file exclusively.
+            with Path(command[-1]).open("xb") as logits:
+                for n in positions:
+                    logits.write(struct.pack("<ff", n, n + 0.25))
+            print(f"stdout {len(calls)}", file=kwargs["stdout"])
+            print(f"stderr {len(calls)}", file=kwargs["stderr"])
             calls.append(positions)
             return subprocess.CompletedProcess(command, 0)
 
@@ -92,6 +96,17 @@ class NativeRegressionSelection(unittest.TestCase):
     def test_ordinary_cases_still_report_and_compare_grouped_output(self):
         self.successful_run("qwen-small", include_long=False, count=9,
                             expected_positions=list(range(1, 10)), expected_grouped=[1, 2, 4, 8, 9])
+
+    def test_dotted_case_keeps_each_arms_logits_and_logs(self):
+        name = "qwen-3.5-small"
+        self.successful_run(name, include_long=False, count=5,
+                            expected_positions=[1, 2, 3, 4, 5], expected_grouped=[1, 2, 4, 5])
+        for index, stage in enumerate(("A", "B", "B-grouped")):
+            stem = f"{name}-{stage}"
+            for stream in ("stdout", "stderr"):
+                self.assertEqual((self.output / f"{stem}.{stream}").read_text(), f"{stream} {index}\n")
+            expected_rows = 4 if stage == "B-grouped" else 5
+            self.assertEqual((self.output / f"{stem}.f32").stat().st_size, expected_rows * 8)
 
     def test_single_token_runs_one_grouped_checkpoint(self):
         self.successful_run("qwen-one", include_long=False, count=1,
