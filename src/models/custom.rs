@@ -17,15 +17,7 @@ pub struct Custom {
 
 const MAX_STOP_SEQUENCES: usize = 4;
 
-const NUMBERS: [&str; 7] = [
-    "temperature",
-    "top_p",
-    "top_k",
-    "min_p",
-    "repeat_penalty",
-    "num_ctx",
-    "num_predict",
-];
+const NUMBERS: [&str; 4] = ["temperature", "top_p", "min_p", "repeat_penalty"];
 
 fn path(root: &Path, name: &str) -> PathBuf {
     root.join("custom").join(format!("{name}.json"))
@@ -63,6 +55,18 @@ fn check_parameter(key: &str, value: &Value) -> Result<()> {
             }
         }
         "seed" => value.is_i64() || value.is_u64(),
+        "top_k" | "num_ctx" => {
+            if value.as_u64().is_none() {
+                return Err(invalid(format!("{key} must be a non-negative integer")));
+            }
+            true
+        }
+        "num_predict" => {
+            if !value.as_u64().is_some_and(|n| n > 0) {
+                return Err(invalid("num_predict must be a positive integer"));
+            }
+            true
+        }
         key if NUMBERS.contains(&key) => value.is_number(),
         _ => return Err(invalid(format!("unsupported parameter {key}"))),
     };
