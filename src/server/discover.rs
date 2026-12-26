@@ -234,6 +234,35 @@ mod tests {
     }
 
     #[test]
+    fn search_query_decoding_reuses_the_valid_utf8_buffer() {
+        let query = "qwen+%C3%A9%F0%9F%98%80%26%3D普通%2F".repeat(256);
+        let expected = "qwen é😀&=普通/".repeat(256);
+        ALLOCS.with(|count| count.set(Some(0)));
+        let actual = super::super::http::decode(&query);
+        let count = ALLOCS.with(|count| count.replace(None)).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(count, 1, "query decoding allocations: {count}");
+    }
+
+    #[test]
+    fn query_decoding_preserves_lossy_and_literal_inputs() {
+        for (source, expected) in [
+            ("", ""),
+            ("ordinary", "ordinary"),
+            ("a+b%20c", "a b c"),
+            ("%F0%9F%98%80", "😀"),
+            ("%FF%FE", "��"),
+            ("%E2%82", "�"),
+            ("%E2x%82", "�x�"),
+            ("%xy%2%", "%xy%2%"),
+            ("%中", "%中"),
+            ("%00", "\0"),
+        ] {
+            assert_eq!(super::super::http::decode(source), expected);
+        }
+    }
+
+    #[test]
     fn shards_are_named_by_the_first_one() {
         assert_eq!(
             first_shard("q/M-Q4-00002-of-00003.gguf"),
