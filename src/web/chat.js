@@ -332,7 +332,8 @@ function show() {
   $("star").setAttribute("aria-pressed", String(!!(current && current.starred)));
   $("star").textContent = current && current.starred ? "Starred" : "Star";
   renderChats();
-  render();
+  // Starring or renaming a chat must not detach the bubble receiving tokens.
+  if (!controller || !current) render();
   setBusy(!!controller);
 }
 

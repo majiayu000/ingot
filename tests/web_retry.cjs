@@ -15,6 +15,7 @@ function page(onCompletion) {
   run("current = newChat(); current.messages = structuredClone([question, previous]); chats = [current]; render();");
   return {
     requests,
+    byId,
     run,
     retry() {
       const actions = byId("log").children[1].lastElementChild;
@@ -59,17 +60,22 @@ test("stopping a Retry before the first token restores the original answer witho
   assert.deepEqual(chat.messages(), [question, previous]);
 });
 
-test("a save during Retry keeps the selected answer until the first reasoning token", async () => {
+test("starring during Retry keeps the live bubble and saves the selected answer until the first reasoning token", async () => {
   let respond;
   const chat = page(() => new Promise((resolve) => { respond = resolve; }));
   chat.retry();
+  const pending = chat.byId("log").lastElementChild;
+  chat.byId("star").onclick();
+  assert.equal(chat.byId("log").lastElementChild, pending);
   await chat.run(`
     chatsOnDisk = false;
     let saved;
     localStorage.setItem = (key, value) => { if (key === STORE + ".chats") saved = value; };
     writeChats();
   `);
-  assert.deepEqual(JSON.parse(chat.run("saved"))[0].messages, [question, previous]);
+  const [saved] = JSON.parse(chat.run("saved"));
+  assert.equal(saved.starred, true);
+  assert.deepEqual(saved.messages, [question, previous]);
 
   respond(stream({ choices: [{ delta: { reasoning_content: "New reasoning" } }] }));
   await settled();
