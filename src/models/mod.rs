@@ -170,8 +170,17 @@ impl Manifest {
                     )
                 }
                 "file" => {
-                    let fields: Vec<_> = value.split_whitespace().collect();
-                    let [repo, revision, path, size, sha256] = fields[..] else {
+                    // Exactly five fields, borrowed from the current line. Do
+                    // not allocate a temporary token vector for each file.
+                    let mut fields = value.split_whitespace();
+                    let (Some(repo), Some(revision), Some(path), Some(size), Some(sha256), None) = (
+                        fields.next(),
+                        fields.next(),
+                        fields.next(),
+                        fields.next(),
+                        fields.next(),
+                        fields.next(),
+                    ) else {
                         return Err(error("file needs REPO REVISION PATH SIZE SHA256"));
                     };
                     let size: u64 = size.parse().map_err(|_| error("file size"))?;
