@@ -408,6 +408,23 @@ fn resolve_finds_names_paths_and_drafts() {
 }
 
 #[test]
+fn explicit_model_without_draft_does_not_require_a_model_cache() {
+    let m = manifest(&[("known", "known.gguf", b"known")]);
+    let root = temp("resolve-explicit-no-cache");
+    let cache = root.join("not-a-directory");
+    fs::write(&cache, b"not a directory").unwrap();
+    for filename in ["custom.gguf", "known.gguf"] {
+        let model = root.join(filename);
+        fs::write(&model, b"known").unwrap();
+        let resolved = resolve(&m, model.to_str().unwrap(), &cache).unwrap();
+        assert_eq!(resolved.model, model);
+        assert!(resolved.draft.is_none());
+    }
+    assert!(resolve(&m, "known", &cache).is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 #[ignore = "requires INGOT_MODELS with local model files"]
 fn manifest_resident_bytes_match_local_files() {
     let m = Manifest::builtin().unwrap();
@@ -544,6 +561,42 @@ fn hf_spec_parses_repo_path_revision_and_shards() {
     ] {
         assert!(spec(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn hf_literal_names_with_non_shard_indices_resolve_only_themselves() {
+    let root = temp("hf-literal-indices");
+    let directory = root.join("hf/org/repo");
+    fs::create_dir_all(&directory).unwrap();
+    let genuine = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"];
+    let literals = [
+        "m-00003-of-00002.gguf",
+        "m-00000-of-00002.gguf",
+        "m-00001-of-00000.gguf",
+        "m-unrelated.gguf",
+    ];
+    for name in genuine.iter().chain(literals.iter()) {
+        fs::write(directory.join(name), name).unwrap();
+    }
+    for name in literals {
+        let spec = hf::Spec::parse(&format!("hf:org/repo/{name}"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(spec.shard_paths(), [name]);
+        assert_eq!(spec.files(&root), [directory.join(name)]);
+        assert_eq!(spec.resolve(&root).unwrap(), directory.join(name));
+    }
+    let split = hf::Spec::parse("hf:org/repo/m-00002-of-00002.gguf")
+        .unwrap()
+        .unwrap();
+    assert_eq!(split.shard_paths(), genuine);
+    assert_eq!(split.resolve(&root).unwrap(), directory.join(genuine[0]));
+    let listed = hf::downloaded(&root).unwrap();
+    for name in literals.iter().chain(genuine.iter().take(1)) {
+        assert!(listed.contains(&format!("hf:org/repo/{name}")));
+    }
+    assert_eq!(listed.len(), 5);
+    fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]

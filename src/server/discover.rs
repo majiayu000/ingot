@@ -65,13 +65,8 @@ pub(super) fn search(query: &str) -> Result<Value, ApiError> {
 
 /// The first shard's path for a shard, or the path itself.
 fn first_shard(path: &str) -> String {
-    let stem = path.strip_suffix(".gguf").unwrap_or(path);
-    match stem.rsplit_once("-of-") {
-        Some((head, count)) if head.ends_with(|c: char| c.is_ascii_digit()) => {
-            let digits = head.bytes().rev().take_while(u8::is_ascii_digit).count();
-            let base = &head[..head.len() - digits];
-            format!("{base}{:0digits$}-of-{count}.gguf", 1)
-        }
+    match hf::split_parts(path) {
+        Some((base, _, count)) => format!("{base}-00001-of-{count}.gguf"),
         _ => path.to_owned(),
     }
 }
@@ -269,6 +264,18 @@ pub(super) mod tests {
             "q/M-Q4-00001-of-00003.gguf"
         );
         assert_eq!(first_shard("M-Q4.gguf"), "M-Q4.gguf");
+    }
+    #[test]
+    fn literal_gguf_names_are_not_discovery_shards() {
+        for name in [
+            "q/M-version2-of-test.gguf",
+            "M-00000-of-00002.gguf",
+            "M-00003-of-00002.gguf",
+            "M-00001-of-00000.gguf",
+            "M-02-of-03.gguf",
+        ] {
+            assert_eq!(first_shard(name), name);
+        }
     }
     #[test]
     fn search_text_is_encoded() {

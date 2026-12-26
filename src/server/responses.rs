@@ -81,6 +81,15 @@ fn translate(body: &Value) -> Value {
     if let Some(limit) = body.get("max_output_tokens").filter(|v| !v.is_null()) {
         out["max_tokens"] = limit.clone();
     }
+    if let Some(format) = body["text"].get("format").filter(|f| !f.is_null()) {
+        // Responses puts the schema directly in text.format, whereas Chat
+        // Completions nests it under response_format.json_schema.
+        out["response_format"] = if format["type"] == "json_schema" {
+            json!({"type": "json_schema", "json_schema": format})
+        } else {
+            format.clone()
+        };
+    }
     if let Some(effort) = body["reasoning"]["effort"].as_str() {
         out["reasoning_effort"] = json!(effort);
     }
@@ -296,6 +305,54 @@ pub(super) fn handle(mut stream: TcpStream, body: &[u8], shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn responses_text_format_reaches_the_shared_grammar() {
+        let schema = json!({"type": "object", "properties": {"answer": {"type": "string"}},
+            "required": ["answer"], "additionalProperties": false});
+        for (format, chat_format) in [
+            (
+                json!({"type": "json_object"}),
+                json!({"type": "json_object"}),
+            ),
+            (
+                json!({"type": "json_schema", "name": "answer", "strict": true, "schema": schema}),
+                json!({"type": "json_schema", "json_schema": {"schema": schema}}),
+            ),
+            (json!({"type": "text"}), json!({"type": "text"})),
+        ] {
+            let out = translate(&json!({"input": "give an answer", "text": {"format": format}}));
+            let parsed = parse_request(out.to_string().as_bytes(), true, "m").unwrap();
+            let expected = parse_request(
+                json!({"messages": [{"role": "user", "content": "give an answer"}],
+                "response_format": chat_format})
+                .to_string()
+                .as_bytes(),
+                true,
+                "m",
+            )
+            .unwrap();
+            assert_eq!(parsed.format, expected.format, "format: {format}");
+        }
+        let out = translate(&json!({"input": "hi", "text": {"format": null}}));
+        assert!(
+            parse_request(out.to_string().as_bytes(), true, "m")
+                .unwrap()
+                .format
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn responses_invalid_text_format_is_not_silently_ignored() {
+        for format in [json!({"type": "json_schema"}), json!({"type": "unknown"})] {
+            let out = translate(&json!({"input": "hi", "text": {"format": format}}));
+            assert!(
+                parse_request(out.to_string().as_bytes(), true, "m").is_err(),
+                "{format}"
+            );
+        }
+    }
+
     #[test]
     fn items_become_chat_messages() {
         let body = json!({"model": "m", "instructions": "be brief", "max_output_tokens": 9,

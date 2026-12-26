@@ -176,8 +176,18 @@ fn bare_call(text: &str) -> Option<bool> {
 /// Llama 3.x JSON calls: objects separated by whitespace or `;`.
 fn json_calls(body: &str) -> Option<Vec<ToolCall>> {
     let mut calls = vec![];
-    for value in serde_json::Deserializer::from_str(&body.replace(';', " ")).into_iter::<Value>() {
-        calls.push(json_call(&value.ok()?.to_string())?);
+    let mut rest = body;
+    loop {
+        // Only consume separators between complete JSON values. A semicolon
+        // within a string (including string-encoded arguments) is literal data.
+        rest = rest.trim_start_matches([' ', '\t', '\r', '\n', ';']);
+        if rest.is_empty() {
+            break;
+        }
+        let mut stream = serde_json::Deserializer::from_str(rest).into_iter::<Value>();
+        let value = stream.next()?.ok()?;
+        calls.push(json_call(&value.to_string())?);
+        rest = &rest[stream.byte_offset()..];
     }
     (!calls.is_empty()).then_some(calls)
 }
