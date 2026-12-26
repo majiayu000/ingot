@@ -2,8 +2,10 @@
 //! running on 127.0.0.1 with logs under `~/Library/Logs/ingot/`.
 use crate::server::worker;
 use crate::{Result, invalid};
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -294,11 +296,33 @@ fn logs(args: &[OsString]) -> Result<()> {
         _ => return Err(invalid(USAGE)),
     };
     let path = paths()?.logs.join("serve.log");
-    let text = fs::read_to_string(&path)
-        .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
-    let all: Vec<_> = text.lines().collect();
-    for line in &all[all.len().saturating_sub(lines)..] {
-        println!("{line}");
+    let with_path =
+        |e: std::io::Error| std::io::Error::new(e.kind(), format!("{}: {e}", path.display()));
+    let mut reader = BufReader::new(fs::File::open(&path).map_err(with_path)?);
+    let mut tail = VecDeque::new();
+    let mut line = String::new();
+    // Read to EOF even for a zero-line request: invalid UTF-8 or an I/O
+    // error anywhere in the log must still fail before any output.
+    while reader.read_line(&mut line).map_err(with_path)? != 0 {
+        if lines != 0 {
+            // Reuse the storage of a line no longer in the requested tail.
+            // Do not reserve based on an arbitrary user-supplied line count.
+            let next = if tail.len() == lines {
+                tail.pop_front().unwrap_or_default()
+            } else {
+                String::new()
+            };
+            tail.push_back(std::mem::replace(&mut line, next));
+        }
+        line.clear();
+    }
+    for line in tail {
+        // Match str::lines: remove CR only as part of CRLF, and print
+        // a final unterminated line with the same newline as before.
+        let text = line
+            .strip_suffix('\n')
+            .map_or(line.as_str(), |l| l.strip_suffix('\r').unwrap_or(l));
+        println!("{text}");
     }
     Ok(())
 }
