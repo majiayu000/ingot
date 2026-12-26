@@ -16,23 +16,48 @@ pub struct ToolCall {
     pub arguments: Map<String, Value>,
 }
 
+/// Compact JSON with Python's customary spaces after separators.
+struct PythonJsonFormatter;
+impl serde_json::ser::Formatter for PythonJsonFormatter {
+    fn begin_array_value<W: std::io::Write + ?Sized>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        if first {
+            Ok(())
+        } else {
+            writer.write_all(b", ")
+        }
+    }
+
+    fn begin_object_key<W: std::io::Write + ?Sized>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        self.begin_array_value(writer, first)
+    }
+
+    fn begin_object_value<W: std::io::Write + ?Sized>(
+        &mut self,
+        writer: &mut W,
+    ) -> std::io::Result<()> {
+        writer.write_all(b": ")
+    }
+}
+
 /// Jinja `tojson` (Python `json.dumps` defaults with `ensure_ascii=False`):
 /// `", "` and `": "` separators, keys in their original order.
 pub fn tojson(v: &Value) -> String {
-    match v {
-        Value::Array(items) => format!(
-            "[{}]",
-            items.iter().map(tojson).collect::<Vec<_>>().join(", ")
-        ),
-        Value::Object(map) => format!(
-            "{{{}}}",
-            map.iter()
-                .map(|(k, v)| format!("{}: {}", Value::String(k.clone()), tojson(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        other => other.to_string(),
-    }
+    use serde::Serialize;
+    let mut bytes = Vec::new();
+    v.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut bytes,
+        PythonJsonFormatter,
+    ))
+    .expect("JSON value serializes");
+    String::from_utf8(bytes).expect("JSON serializer emits UTF-8")
 }
 
 /// System turn when tools are given; `system` is the merged system text.
