@@ -106,8 +106,12 @@ fn parameter_type<'a>(tools: &'a [Value], function: &str, parameter: &str) -> Op
         .iter()
         .map(|t| t.get("function").unwrap_or(t))
         .find(|f| f.get("name").and_then(Value::as_str) == Some(function))?
-        .pointer(&format!("/parameters/properties/{parameter}/type"))
-        .and_then(Value::as_str)
+        // Parameter names are literal property keys, not JSON Pointer paths.
+        .get("parameters")?
+        .get("properties")?
+        .get(parameter)?
+        .get("type")?
+        .as_str()
 }
 
 /// Hermes-style JSON call (Qwen2.5/Qwen3): `{"name": ..., "arguments": {...}}`;
