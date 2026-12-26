@@ -62,7 +62,10 @@ pub(super) fn decode(text: &str) -> String {
         }
         i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    match String::from_utf8(out) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    }
 }
 fn loopback(host: &str) -> bool {
     let name = match host.rsplit_once(':') {
