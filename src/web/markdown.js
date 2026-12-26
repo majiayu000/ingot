@@ -49,14 +49,18 @@ function markdown(source) {
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const fence = line.match(/^\s*```\s*([\w+#.-]*)/);
+    const fence = line.match(/^\s*(`{3,})\s*([\w+#.-]*)/);
     if (fence) {
       flush();
       const code = [];
-      while (++i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i]);
+      while (++i < lines.length) {
+        const end = lines[i].match(/^\s*(`{3,})\s*$/);
+        if (end && end[1].length >= fence[1].length) break;
+        code.push(lines[i]);
+      }
       // The language is a word of [\w+#.-], so it is safe as text.
-      out.push('<div class="codeblock"><div class="codebar"><span>' + (fence[1] || "code") +
-        '</span><button class="icon copy-code">Copy</button></div><pre><code>' + highlight(unescapeHtml(code.join("\n")), fence[1]) + "</code></pre></div>");
+      out.push('<div class="codeblock"><div class="codebar"><span>' + (fence[2] || "code") +
+        '</span><button class="icon copy-code">Copy</button></div><pre><code>' + highlight(unescapeHtml(code.join("\n")), fence[2]) + "</code></pre></div>");
       continue;
     }
     let m;

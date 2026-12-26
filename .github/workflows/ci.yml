@@ -44,6 +44,8 @@ jobs:
           --test custom_metadata_listing --test modelfile_utf8_signature
           --test modelfile_stop_delimiters --test modelfile_numeric_quotes
           --test model_command_help
+      - name: Web chat Markdown rendering
+        run: node --test tests/web_markdown.cjs
       - name: Native validation orchestration (mocked, no weights)
         run: bash tests/native_validation.sh
       # metal::* and weights::tests::* create a Metal device and run kernels.

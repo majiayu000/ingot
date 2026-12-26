@@ -1,0 +1,40 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const test = require("node:test");
+const { runInNewContext } = require("node:vm");
+
+// Use the same classic script and rendering entry point as the web chat.
+const source = readFileSync(join(__dirname, "../src/web/markdown.js"), "utf8");
+const markdown = runInNewContext(source + "\nmarkdown");
+
+function blocks(html) {
+  return Array.from(html.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g), (m) => m[1]);
+}
+
+test("a README example with inner triple fences stays in one copyable block", () => {
+  const example = ["```js", "const x = 1;", "```", "After the example."].join("\n");
+  const html = markdown(["````text", example, "````", "# Next"].join("\n"));
+  assert.deepEqual(blocks(html), [example]);
+  assert.match(html, /<span>text<\/span>/);
+  assert.ok(html.endsWith("<h1>Next</h1>"));
+});
+
+test("a longer fence closes a shorter block", () => {
+  const html = markdown("```text\nexample\n  `````  \n# Next");
+  assert.deepEqual(blocks(html), ["example"]);
+  assert.ok(html.endsWith("<h1>Next</h1>"));
+});
+
+test("short fences and fences followed by text remain literal during streaming", () => {
+  const example = ["first", "````", "````` still code", "last"].join("\n");
+  assert.deepEqual(blocks(markdown("`````text\n" + example)), [example]);
+});
+
+test("ordinary triple fences retain highlighting and escaped code", () => {
+  const html = markdown("```js\nconst x = 2 < 3;\n```\nDone.");
+  assert.deepEqual(blocks(html), ['<span class="tok-k">const</span> x = <span class="tok-n">2</span> &lt; <span class="tok-n">3</span>;']);
+  assert.ok(html.endsWith("<p>Done.</p>"));
+});
