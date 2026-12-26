@@ -81,7 +81,6 @@ let chatsOnDisk = true;
 let saveTimer = null;
 let projectFilter = null;
 let searchText = "";
-let retried = null; // earlier answers carried into the next one by Retry
 let contextSize = 0;
 
 function withoutImages(c) {
@@ -352,7 +351,7 @@ function errorMessage(value) {
   return (value && value.error && value.error.message) || JSON.stringify(value);
 }
 
-async function generate() {
+async function generate(previous = null) {
   const c = chat();
   c.messages = c.messages.filter((m) => m.role !== "error");
   const messages = [];
@@ -375,7 +374,7 @@ async function generate() {
   if ($("thinking").value && !$("thinking").hidden) body.reasoning_effort = $("thinking").value;
 
   const reply = { role: "assistant", content: "", reasoning: "", meta: "", streaming: true, format };
-  if (retried) { reply.versions = retried; reply.at = retried.length; retried = null; }
+  if (previous) { reply.versions = allVersions(previous); reply.at = reply.versions.length; }
   c.messages.push(reply);
   c.updated = Date.now();
   controller = new AbortController();
@@ -458,7 +457,11 @@ async function generate() {
   reply.meta = parts.join(" · ");
   delete reply.streaming;
   if (usage) showContext(usage.prompt_tokens + usage.completion_tokens);
-  if (!reply.content && !reply.reasoning) c.messages.pop();
+  if (!reply.content && !reply.reasoning) {
+    c.messages.pop();
+    // An empty retry has no replacement for the answer the user already had.
+    if (previous) c.messages.push(previous);
+  }
   if (failed) c.messages.push({ role: "error", content: failed });
   if (c.title === "New chat") {
     const firstUser = c.messages.find((m) => m.role === "user");
@@ -620,10 +623,12 @@ $("new").onclick = () => {
 function regenerate() {
   if (controller || !current) return;
   const m = current.messages;
-  const old = m[m.length - 1];
-  retried = old && old.role === "assistant" ? allVersions(old) : null;
-  while (m.length && m[m.length - 1].role !== "user") m.pop();
-  if (m.length) generate();
+  let previous = null;
+  while (m.length && m[m.length - 1].role !== "user") {
+    const removed = m.pop();
+    if (!previous && removed.role === "assistant") previous = removed;
+  }
+  if (m.length) generate(previous);
 }
 $("options-toggle").onclick = () => {
   const box = $("options");
