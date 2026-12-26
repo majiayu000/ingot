@@ -33,8 +33,12 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Served name of a model file: its stem without a `-00001-of-0000N` suffix.
 pub(crate) fn file_id(path: &std::path::Path) -> String {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("model");
-    match stem.rsplit_once("-00001-of-") {
-        Some((base, count)) if count.bytes().all(|b| b.is_ascii_digit()) => base.to_owned(),
+    match path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .and_then(models::hf::split_parts)
+    {
+        Some((base, "00001", _)) => base.to_owned(),
         _ => stem.to_owned(),
     }
 }
@@ -261,6 +265,14 @@ impl Served {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn literal_model_names_keep_their_file_id() {
+        for stem in ["M-00001-of-00000", "M-00001-of-2", "M-00001-of-"] {
+            let name = format!("{stem}.gguf");
+            assert_eq!(file_id(PathBuf::from(name).as_ref()), stem);
+        }
+        assert_eq!(file_id("q/M-00001-of-00002.gguf".as_ref()), "M");
+    }
     #[test]
     fn local_models_are_found_named_and_used_as_fallback() {
         let root = std::env::temp_dir().join(format!("ingot-catalog-{}", std::process::id()));
