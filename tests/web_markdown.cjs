@@ -38,3 +38,20 @@ test("ordinary triple fences retain highlighting and escaped code", () => {
   assert.deepEqual(blocks(html), ['<span class="tok-k">const</span> x = <span class="tok-n">2</span> &lt; <span class="tok-n">3</span>;']);
   assert.ok(html.endsWith("<p>Done.</p>"));
 });
+
+test("a numbered procedure resumes at the source step after a code example", () => {
+  const html = markdown(["2. Prepare", "", "```text", "example", "```", "", "3. Verify", "4. Finish"].join("\n"));
+  assert.ok(html.startsWith('<ol start="2"><li>Prepare</li></ol>'));
+  assert.deepEqual(blocks(html), ["example"]);
+  assert.ok(html.endsWith('<ol start="3"><li>Verify</li><li>Finish</li></ol>'));
+});
+
+test("parenthesized and zero-based lists keep the first marker's value", () => {
+  assert.equal(markdown("007) Seven\n1) Next"), '<ol start="7"><li>Seven</li><li>Next</li></ol>');
+  assert.equal(markdown("0. Zero"), '<ol start="0"><li>Zero</li></ol>');
+});
+
+test("default lists keep their markup and overlong numbers stay text", () => {
+  assert.equal(markdown("1. One\n- Bullet"), "<ol><li>One</li></ol><ul><li>Bullet</li></ul>");
+  assert.equal(markdown("1234567890. Version"), "<p>1234567890. Version</p>");
+});

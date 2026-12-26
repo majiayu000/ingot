@@ -45,7 +45,11 @@ function markdown(source) {
   let paragraph = [], list = null;
   const flush = () => {
     if (paragraph.length) { out.push("<p>" + paragraph.map(inline).join("<br>") + "</p>"); paragraph = []; }
-    if (list) { out.push("<" + list.tag + ">" + list.items.map((i) => "<li>" + inline(i) + "</li>").join("") + "</" + list.tag + ">"); list = null; }
+    if (list) {
+      const start = list.start === 1 ? "" : ` start="${list.start}"`;
+      out.push("<" + list.tag + start + ">" + list.items.map((i) => "<li>" + inline(i) + "</li>").join("") + "</" + list.tag + ">");
+      list = null;
+    }
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -74,10 +78,10 @@ function markdown(source) {
     } else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) {
       flush();
       out.push("<h" + m[1].length + ">" + inline(m[2]) + "</h" + m[1].length + ">");
-    } else if ((m = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/))) {
+    } else if ((m = line.match(/^\s*([-*+]|\d{1,9}[.)])\s+(.*)$/))) {
       const tag = /\d/.test(m[1]) ? "ol" : "ul";
       if (paragraph.length || (list && list.tag !== tag)) flush();
-      if (!list) list = { tag, items: [] };
+      if (!list) list = { tag, start: tag === "ol" ? parseInt(m[1], 10) : 1, items: [] };
       list.items.push(m[2]);
     } else if ((m = line.match(/^&gt;\s?(.*)$/))) {
       flush();
