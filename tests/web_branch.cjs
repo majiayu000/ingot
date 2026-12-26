@@ -1,54 +1,17 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const { join } = require("node:path");
 const test = require("node:test");
-const { createContext, runInContext } = require("node:vm");
+const { chatPage } = require("./fixtures/web_chat.cjs");
 
-function node() {
-  return {
-    children: [], style: {}, dataset: {}, value: "",
-    addEventListener() {}, focus() {}, setAttribute() {}, querySelectorAll: () => [],
-    classList: { add() {}, remove() {}, toggle() {} },
-    append(...items) { this.children.push(...items); },
-    replaceChildren(...items) { this.children = items; },
-    get lastElementChild() { return this.children.at(-1); },
-  };
-}
-
-// Run the web chat scripts with an in-memory page and capture the request made
-// by Send. No model, server, browser storage or network connection is needed.
 function page(question) {
-  const ids = new Map(), requests = [];
-  const byId = (id) => {
-    if (!ids.has(id)) ids.set(id, node());
-    return ids.get(id);
-  };
-  const context = createContext({
-    document: {
-      body: node(), documentElement: node(), getElementById: byId, createElement: node,
-      addEventListener() {}, querySelector: node, querySelectorAll: () => [],
-    },
-    window: { dispatchEvent() {} }, CustomEvent: class {}, Option: class {},
-    localStorage: { getItem: () => null, setItem() {} },
-    setTimeout() {}, clearTimeout() {}, performance, structuredClone, AbortController,
-    fetch(path, options) {
-      if (path === "/v1/chat/completions") requests.push(JSON.parse(options.body));
-      return new Promise(() => {});
-    },
-    question,
-  });
-  for (const file of ["markdown.js", "chat.js", "shell.js"]) {
-    runInContext(readFileSync(join(__dirname, "../src/web", file), "utf8"), context, { filename: file });
-  }
-  byId("model").value = "fixture";
-  runInContext(`
+  const { byId, requests, run } = chatPage({ globals: { question } });
+  run(`
     current = newChat(); current.messages = [question]; chats = [current];
     attachments = ["data:image/png;base64,unrelated"]; documents = [{name: "draft.txt", text: "unrelated"}];
     renderAttachments();
     render();
-  `, context);
+  `);
   const actions = byId("log").lastElementChild.lastElementChild;
   actions.children.find((button) => button.textContent === "Branch").onclick();
   return { byId, requests };
