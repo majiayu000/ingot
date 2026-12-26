@@ -49,7 +49,13 @@ function branchFrom(index) {
   current = c;
   persist();
   show();
-  if (source.role === "user") { $("input").value = source.content; fitInput(); }
+  if (source.role === "user") {
+    $("input").value = source.content;
+    attachments = [...(source.images || [])];
+    documents = structuredClone(source.files || []);
+    renderAttachments();
+    fitInput();
+  }
   $("input").focus();
 }
 
