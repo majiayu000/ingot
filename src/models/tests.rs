@@ -408,6 +408,23 @@ fn resolve_finds_names_paths_and_drafts() {
 }
 
 #[test]
+fn explicit_model_without_draft_does_not_require_a_model_cache() {
+    let m = manifest(&[("known", "known.gguf", b"known")]);
+    let root = temp("resolve-explicit-no-cache");
+    let cache = root.join("not-a-directory");
+    fs::write(&cache, b"not a directory").unwrap();
+    for filename in ["custom.gguf", "known.gguf"] {
+        let model = root.join(filename);
+        fs::write(&model, b"known").unwrap();
+        let resolved = resolve(&m, model.to_str().unwrap(), &cache).unwrap();
+        assert_eq!(resolved.model, model);
+        assert!(resolved.draft.is_none());
+    }
+    assert!(resolve(&m, "known", &cache).is_err());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 #[ignore = "requires INGOT_MODELS with local model files"]
 fn manifest_resident_bytes_match_local_files() {
     let m = Manifest::builtin().unwrap();
