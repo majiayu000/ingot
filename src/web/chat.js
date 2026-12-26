@@ -311,10 +311,9 @@ function renderChats() {
   }
 }
 
-function render() {
+function render(messages = current ? current.messages : []) {
   const log = $("log");
   log.replaceChildren();
-  const messages = current ? current.messages : [];
   document.body.classList.toggle("blank", !messages.length);
   $("input").placeholder = messages.length ? "Reply to Ingot…" : "How can I help you today?";
   const last = { user: -1, assistant: -1 };
@@ -375,12 +374,15 @@ async function generate(previous = null) {
 
   const reply = { role: "assistant", content: "", reasoning: "", meta: "", streaming: true, format };
   if (previous) { reply.versions = allVersions(previous); reply.at = reply.versions.length; }
-  c.messages.push(reply);
+  const replyIndex = c.messages.length;
   c.updated = Date.now();
   controller = new AbortController();
   setBusy(true);
   renderChats();
-  render();
+  // A pending save can fire while Retry waits for its first token. Show the
+  // placeholder, but keep the selected answer in the conversation until then.
+  render([...c.messages, reply]);
+  c.messages.push(previous || reply);
   let node = $("log").lastElementChild;
   const refresh = () => { const fresh = bubble(reply, -1, {}); node.replaceWith(fresh); node = fresh; scrollDown(); };
 
@@ -421,7 +423,10 @@ async function generate(previous = null) {
           if (!choice) continue;
           const delta = choice.delta || {};
           if (delta.content || delta.reasoning_content) {
-            if (first === null) first = performance.now();
+            if (first === null) {
+              first = performance.now();
+              if (previous) c.messages[replyIndex] = reply;
+            }
             last = performance.now();
             reply.content += delta.content || "";
             reply.reasoning += delta.reasoning_content || "";
@@ -457,11 +462,7 @@ async function generate(previous = null) {
   reply.meta = parts.join(" · ");
   delete reply.streaming;
   if (usage) showContext(usage.prompt_tokens + usage.completion_tokens);
-  if (!reply.content && !reply.reasoning) {
-    c.messages.pop();
-    // An empty retry has no replacement for the answer the user already had.
-    if (previous) c.messages.push(previous);
-  }
+  if (!previous && !reply.content && !reply.reasoning) c.messages.pop();
   if (failed) c.messages.push({ role: "error", content: failed });
   if (c.title === "New chat") {
     const firstUser = c.messages.find((m) => m.role === "user");

@@ -15,6 +15,7 @@ function page(onCompletion) {
   run("current = newChat(); current.messages = structuredClone([question, previous]); chats = [current]; render();");
   return {
     requests,
+    run,
     retry() {
       const actions = byId("log").children[1].lastElementChild;
       actions.children.find((button) => button.textContent === "Retry").onclick();
@@ -56,6 +57,25 @@ test("stopping a Retry before the first token restores the original answer witho
   chat.stop();
   await settled();
   assert.deepEqual(chat.messages(), [question, previous]);
+});
+
+test("a save during Retry keeps the selected answer until the first reasoning token", async () => {
+  let respond;
+  const chat = page(() => new Promise((resolve) => { respond = resolve; }));
+  chat.retry();
+  await chat.run(`
+    chatsOnDisk = false;
+    let saved;
+    localStorage.setItem = (key, value) => { if (key === STORE + ".chats") saved = value; };
+    writeChats();
+  `);
+  assert.deepEqual(JSON.parse(chat.run("saved"))[0].messages, [question, previous]);
+
+  respond(stream({ choices: [{ delta: { reasoning_content: "New reasoning" } }] }));
+  await settled();
+  const [, answer] = chat.messages();
+  assert.equal(answer.reasoning, "New reasoning");
+  assert.deepEqual(answer.versions.map((v) => v.content), ["First answer", "Selected answer", "Third answer"]);
 });
 
 test("a Retry with partial output keeps both the partial answer and previous versions", async () => {
