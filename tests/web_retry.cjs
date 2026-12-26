@@ -93,3 +93,27 @@ test("a Retry with partial output keeps both the partial answer and previous ver
   assert.deepEqual(answer.versions.map((v) => v.content), ["First answer", "Selected answer", "Third answer"]);
   assert.deepEqual(error, { role: "error", content: "interrupted" });
 });
+
+test("saving a partial Retry leaves the stream live only in the current page", async () => {
+  let body;
+  const chat = page(() => new Response(new ReadableStream({ start(controller) { body = controller; } })));
+  const emit = (content) => body.enqueue(new TextEncoder().encode(
+    "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\n\n"));
+  chat.retry();
+  emit("First");
+  await settled();
+  await chat.run(`
+    let saved;
+    fetch = async (_, options) => { saved = options.body; return { ok: true }; };
+    writeChats();
+  `);
+  const { streaming, ...answer } = chat.messages()[1];
+  assert.equal(streaming, true);
+  assert.equal(answer.content, "First");
+  assert.deepEqual(JSON.parse(chat.run("saved"))[0].messages[1], answer);
+
+  emit(" and second");
+  body.close();
+  await settled();
+  assert.equal(chat.messages()[1].content, "First and second");
+});

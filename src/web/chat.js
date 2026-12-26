@@ -83,11 +83,13 @@ let projectFilter = null;
 let searchText = "";
 let contextSize = 0;
 
-function withoutImages(c) {
-  return { ...c, messages: c.messages.map((m) => m.images ? { ...m, images: undefined, imagesDropped: m.images.length } : m) };
+function messageForStorage(m) {
+  const saved = m.images ? { ...m, images: undefined, imagesDropped: m.images.length } : m;
+  // A reloaded page has no live request to finish a streaming message.
+  return saved.streaming ? { ...saved, streaming: undefined } : saved;
 }
 async function writeChats() {
-  const stored = chats.map(withoutImages);
+  const stored = chats.map((c) => ({ ...c, messages: c.messages.map(messageForStorage) }));
   if (!chatsOnDisk) { save("chats", stored); return; }
   const response = await api("/api/chats", { method: "PUT", body: JSON.stringify(stored) }).catch(() => null);
   if (!response || !response.ok) $("status").textContent = "Conversations could not be saved" + (response ? " (HTTP " + response.status + ")." : ".");
