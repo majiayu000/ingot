@@ -145,10 +145,37 @@ pub fn load_chats() -> Result<String> {
 }
 
 pub fn save_chats(bytes: &[u8]) -> Result<()> {
-    let value: Value =
-        serde_json::from_slice(bytes).map_err(|e| invalid(format!("chats must be JSON: {e}")))?;
-    if !value.is_array() {
-        return Err(invalid("chats must be a JSON array"));
+    // Validate one top-level item at a time. History is saved as the original
+    // bytes, so retaining every decoded item would unnecessarily duplicate a
+    // large history. Use Value for each item to retain its normal JSON rules.
+    struct History;
+    impl<'de> serde::de::Visitor<'de> for History {
+        type Value = ();
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a JSON array")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<(), A::Error> {
+            while seq.next_element::<Value>()?.is_some() {}
+            Ok(())
+        }
+    }
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    if serde::de::Deserializer::deserialize_seq(&mut de, History)
+        .and_then(|()| de.end())
+        .is_err()
+    {
+        // Preserve the original diagnostics for malformed JSON and valid
+        // non-arrays. Only the uncommon failing path needs a full Value.
+        let value: Value = serde_json::from_slice(bytes)
+            .map_err(|e| invalid(format!("chats must be JSON: {e}")))?;
+        if !value.is_array() {
+            return Err(invalid("chats must be a JSON array"));
+        }
     }
     write_private(&support_dir()?.join(CHATS), bytes)
 }

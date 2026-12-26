@@ -197,14 +197,14 @@ pub(super) fn private(method: &str, path: &str, body: &[u8]) -> Result<Value, Ap
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
     struct Counter;
     thread_local! {
-        static ALLOCS: Cell<Option<usize>> = const { Cell::new(None) };
+        pub(in crate::server) static ALLOCS: Cell<Option<usize>> = const { Cell::new(None) };
     }
     unsafe impl GlobalAlloc for Counter {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
