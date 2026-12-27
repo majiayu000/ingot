@@ -424,7 +424,7 @@ async function generate(previous = null) {
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = "", pending = false;
+    let buffer = "", pending = false, sawDone = false;
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -436,7 +436,7 @@ async function generate(previous = null) {
         for (const line of event.split("\n")) {
           if (!line.startsWith("data: ")) continue;
           const data = line.slice(6);
-          if (data === "[DONE]") continue;
+          if (data === "[DONE]") { sawDone = true; continue; }
           const chunk = JSON.parse(data);
           if (chunk.error) { failed = errorMessage(chunk); continue; }
           if (chunk.usage) usage = chunk.usage;
@@ -465,6 +465,7 @@ async function generate(previous = null) {
       }
     }
     if (failed) throw new Error(failed);
+    if (!finish && !sawDone) throw new Error("The response ended before the model finished.");
   } catch (e) {
     if (e.name === "AbortError") finish = "stopped";
     else failed = e.message || String(e);
