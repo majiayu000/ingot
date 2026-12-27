@@ -1,0 +1,73 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { chatPage } = require("./fixtures/web_chat.cjs");
+
+const settled = () => new Promise(setImmediate);
+
+// Fire the page's debounced save without a wall-clock delay. Hold each PUT
+// until the test lets it finish, like a slow disk or connection.
+function page() {
+  const { byId, run } = chatPage();
+  const writes = [];
+  let timer, disk;
+  const globals = run("globalThis");
+  globals.setTimeout = (callback) => { timer = callback; };
+  globals.fetch = (path, { method, body }) => {
+    assert.equal(path, "/api/chats");
+    assert.equal(method, "PUT");
+    const chats = JSON.parse(body);
+    return new Promise((resolve, reject) => writes.push({
+      chats, fail: reject, finish() { disk = chats; resolve({ ok: true }); },
+    }));
+  };
+  run('current = newChat(); current.title = "Test"; current.messages = [{ role: "user", content: "Example" }]; chats = [current]; show();');
+  return { byId, writes, disk: () => disk, flush() { timer(); } };
+}
+
+test("a slow save cannot restore a chat deleted by a later save in the same page", async () => {
+  const p = page();
+  p.byId("star").onclick();
+  p.flush();
+  await settled();
+  const first = p.writes[0];
+  const del = p.byId("chats").children[0].lastElementChild;
+  del.onclick({ stopPropagation() {} });
+  p.flush();
+  await settled();
+  // Accept any overlapping PUT before the stalled one. On an unordered
+  // client this leaves the old, starred conversation on disk.
+  const started = p.writes.length;
+  for (const write of p.writes.slice(1)) write.finish();
+  first.finish();
+  await settled();
+  // A serialized client starts the queued deletion only after the first PUT.
+  for (const write of p.writes.slice(started)) write.finish();
+  await settled();
+  assert.deepEqual(p.disk(), []);
+});
+
+test("new saves wait, coalesce, and still run after a rejected PUT", async () => {
+  const p = page();
+  const select = p.byId("chats").children[0];
+  for (const control of [select, p.byId("star"), p.byId("star")]) {
+    control.onclick();
+    p.flush();
+    await settled();
+  }
+  assert.equal(p.writes.length, 1);
+  p.writes[0].fail(new Error("offline"));
+  await settled();
+  assert.equal(p.writes.length, 2);
+  assert.equal(p.writes[1].chats[0].starred, false);
+  p.writes[1].finish();
+  await settled();
+  p.byId("star").onclick();
+  p.flush();
+  await settled();
+  assert.equal(p.writes.length, 3);
+  assert.equal(p.writes[2].chats[0].starred, true);
+  p.writes[2].finish();
+  await settled();
+});
