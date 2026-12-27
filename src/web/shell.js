@@ -210,18 +210,51 @@ function renameChat(c, title) {
     URL.revokeObjectURL(link.href);
   };
 
-  // Saved prompts live in the server settings, next to the chats.
-  let prompts = null;
-  async function savePrompts(list) {
-    try {
-      prompts = (await json("/api/settings", { method: "PUT", body: JSON.stringify({ prompts: list }) })).prompts;
-    } catch (e) {
-      $("status").textContent = "Could not save prompts: " + e.message;
+  // Saved prompts live in the server settings, next to the chats. A PUT
+  // replaces the complete array, so do not offer another edit until the
+  // preceding write is confirmed.
+  let prompts = null, loadingPrompts = false, savingPrompts = false, promptMessage = "";
+  function readPromptList(settings) {
+    if (!Array.isArray(settings.prompts) || !settings.prompts.every((text) => typeof text === "string")) {
+      throw new Error("Invalid saved prompts");
     }
+    return settings.prompts;
+  }
+  async function loadPrompts() {
+    if (loadingPrompts || savingPrompts) return;
+    loadingPrompts = true;
+    promptMessage = "";
     renderPrompts();
+    try {
+      prompts = readPromptList(await json("/api/settings"));
+    } catch (e) {
+      promptMessage = "Could not load prompts: " + e.message;
+    } finally {
+      loadingPrompts = false;
+      renderPrompts();
+    }
+  }
+  async function savePrompts(list) {
+    if (prompts === null || loadingPrompts || savingPrompts) return;
+    savingPrompts = true;
+    promptMessage = "";
+    renderPrompts();
+    try {
+      prompts = readPromptList(await json("/api/settings", { method: "PUT", body: JSON.stringify({ prompts: list }) }));
+    } catch (e) {
+      // The write may have succeeded before the response was lost. Do not
+      // base another whole-array PUT on potentially stale data.
+      prompts = null;
+      promptMessage = "Could not confirm saved prompts: " + e.message + ". Reload before editing again.";
+    } finally {
+      savingPrompts = false;
+      renderPrompts();
+    }
   }
   function renderPrompts() {
     const box = $("prompts");
+    const busy = loadingPrompts || savingPrompts;
+    box.setAttribute("aria-busy", String(busy));
     const items = (prompts || []).map((text, i) => {
       const row = element("div", "prompt");
       const use = element("button", "plain", text.split("\n")[0].slice(0, 80));
@@ -233,14 +266,32 @@ function renameChat(c, title) {
         fitInput();
         input.focus();
       };
-      const del = action("✕", "Remove this prompt", () => savePrompts(prompts.filter((_, j) => j !== i)));
+      const del = action("✕", "Remove this prompt", (event) => {
+        event.stopPropagation(); // renderPrompts replaces this row during the click.
+        if (prompts !== null) return savePrompts(prompts.filter((_, j) => j !== i));
+      });
+      del.disabled = busy;
       row.append(use, del);
       return row;
     });
     const add = element("button", "plain add", "Save current text as a prompt");
-    add.disabled = !$("input").value.trim();
-    add.onclick = () => savePrompts([...(prompts || []), $("input").value.trim()]);
-    box.replaceChildren(...(items.length ? items : [element("div", "note", "No saved prompts yet.")]), add);
+    add.disabled = prompts === null || busy || !$("input").value.trim();
+    add.onclick = (event) => {
+      event.stopPropagation();
+      return savePrompts([...(prompts || []), $("input").value.trim()]);
+    };
+    const note = element("div", "note", savingPrompts ? "Saving prompts…" : loadingPrompts ? "Loading prompts…" : promptMessage);
+    note.setAttribute("role", "status");
+    if (prompts === null) {
+      const retry = button("Reload prompts", (event) => {
+        event.stopPropagation();
+        return loadPrompts();
+      });
+      retry.disabled = busy;
+      box.replaceChildren(note, retry, add);
+    } else {
+      box.replaceChildren(...(busy || promptMessage ? [note] : []), ...(items.length ? items : [element("div", "note", "No saved prompts yet.")]), add);
+    }
   }
   function closePrompts() {
     $("prompts").hidden = true;
@@ -249,10 +300,10 @@ function renameChat(c, title) {
   $("prompts-toggle").onclick = async (e) => {
     e.stopPropagation();
     if (!$("prompts").hidden) return closePrompts();
-    if (prompts === null) prompts = (await json("/api/settings").catch(() => ({}))).prompts || [];
-    renderPrompts();
     $("prompts").hidden = false;
     $("prompts-toggle").setAttribute("aria-expanded", "true");
+    renderPrompts();
+    if (prompts === null) await loadPrompts();
   };
   document.addEventListener("click", (e) => { if (!$("prompts").hidden && !$("prompts").contains(e.target)) closePrompts(); });
 
