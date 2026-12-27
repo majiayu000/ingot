@@ -117,3 +117,47 @@ test("saving a partial Retry leaves the stream live only in the current page", a
   await settled();
   assert.equal(chat.messages()[1].content, "First and second");
 });
+
+// A failed or stopped Send can leave a question with no assistant message.
+// Test the action on the rendered bubble and the payload it actually sends.
+function retryButtons(log) {
+  return log.children.flatMap((bubble, index) =>
+    (bubble.lastElementChild?.children || [])
+      .filter((button) => button.textContent === "Retry")
+      .map((button) => ({ index, button })));
+}
+
+test("an unanswered follow-up owns Retry, and the earlier answer stays intact", async () => {
+  let attempts = 0;
+  const chat = page(() => ++attempts === 1
+    ? new Response(JSON.stringify({ error: { message: "unavailable" } }), { status: 503 })
+    : stream({ choices: [{ delta: { content: "Follow-up answer" }, finish_reason: "stop" }] }));
+  chat.byId("input").value = "Follow-up";
+  chat.byId("send").onclick();
+  await settled();
+
+  const followUp = { role: "user", content: "Follow-up" };
+  const log = chat.byId("log");
+  const buttons = retryButtons(log);
+  assert.deepEqual(buttons.map((b) => b.index), [2]);
+  buttons[0].button.onclick();
+  await settled();
+
+  assert.deepEqual(chat.requests[1].messages, chat.requests[0].messages);
+  assert.deepEqual(chat.requests[1].messages.at(-1), followUp);
+  assert.deepEqual(chat.messages().slice(0, 3), [question, previous, followUp]);
+  assert.equal(chat.messages()[3].content, "Follow-up answer");
+  assert.deepEqual(retryButtons(log).map((b) => b.index), [3]);
+});
+
+test("a first question stopped before any output can be retried from its own bubble", async () => {
+  const { byId } = chatPage({ onCompletion: ({ signal }) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }) });
+  byId("input").value = "First question";
+  byId("send").onclick();
+  assert.deepEqual(retryButtons(byId("log")), []);
+  byId("stop").onclick();
+  await settled();
+  assert.deepEqual(retryButtons(byId("log")).map((b) => b.index), [0]);
+});
