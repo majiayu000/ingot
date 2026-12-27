@@ -79,6 +79,7 @@ let controller = null;
 // refused that file and falls back to its own storage.
 let chatsOnDisk = true;
 let saveTimer = null;
+let activeSave = null, saveAgain = false;
 let projectFilter = null;
 let searchText = "";
 let contextSize = 0;
@@ -88,11 +89,28 @@ function messageForStorage(m) {
   // A reloaded page has no live request to finish a streaming message.
   return saved.streaming ? { ...saved, streaming: undefined } : saved;
 }
-async function writeChats() {
+async function writeChatSnapshot() {
   const stored = chats.map((c) => ({ ...c, messages: c.messages.map(messageForStorage) }));
   if (!chatsOnDisk) { save("chats", stored); return; }
   const response = await api("/api/chats", { method: "PUT", body: JSON.stringify(stored) }).catch(() => null);
   if (!response || !response.ok) $("status").textContent = "Conversations could not be saved" + (response ? " (HTTP " + response.status + ")." : ".");
+}
+// PUT replaces the entire history. Keep at most one request in flight and
+// take a fresh snapshot if another save was requested while it was pending.
+function writeChats() {
+  saveAgain = true;
+  if (!activeSave) activeSave = flushChatSaves();
+  return activeSave;
+}
+async function flushChatSaves() {
+  try {
+    while (saveAgain) {
+      saveAgain = false;
+      await writeChatSnapshot();
+    }
+  } finally {
+    activeSave = null;
+  }
 }
 function persist() {
   save("current", current ? current.id : null);
