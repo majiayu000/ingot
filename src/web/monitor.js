@@ -2,7 +2,7 @@
 "use strict";
 (() => {
   const REFRESH_MS = 3000;
-  let timer = null;
+  let timer = null, poll = 0;
 
   const gib = (bytes) => (bytes / 2 ** 30).toFixed(2) + " GiB";
   const rate = (v) => (v > 0 ? v.toFixed(1) : "–");
@@ -84,10 +84,21 @@
     $("recent").replaceChildren(title, ...(s.recent.length ? [table] : []));
   }
 
-  async function refresh() {
+  function stopPolling() {
     clearTimeout(timer);
+    timer = null;
+    poll++;
+  }
+  function visibleMonitor() {
+    return document.body.dataset.view === "monitor" && !document.hidden;
+  }
+  async function refresh() {
+    stopPolling();
+    if (!visibleMonitor()) return;
+    const request = poll;
     try {
       const response = await api("/v1/status", {}, false);
+      if (request !== poll) return;
       if (response.status === 401) {
         const button = document.createElement("button");
         button.textContent = "Enter API key";
@@ -97,18 +108,22 @@
         return;
       }
       if (!response.ok) throw new Error("HTTP " + response.status);
-      render(await response.json());
+      const status = await response.json();
+      if (request !== poll) return;
+      render(status);
     } catch (e) {
+      if (request !== poll) return;
       $("cards").replaceChildren(card("Monitor", "Server unreachable", e.message || String(e)));
     }
-    if (document.body.dataset.view === "monitor" && !document.hidden) timer = setTimeout(refresh, REFRESH_MS);
+    if (request === poll && visibleMonitor()) timer = setTimeout(refresh, REFRESH_MS);
   }
 
   window.addEventListener("ingot-view", (e) => {
     if (e.detail === "monitor") refresh();
-    else clearTimeout(timer);
+    else stopPolling();
   });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && document.body.dataset.view === "monitor") refresh();
+    if (visibleMonitor()) refresh();
+    else stopPolling();
   });
 })();
