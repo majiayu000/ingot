@@ -71,8 +71,8 @@ fn parse_messages(
             .get("content")
             .ok_or_else(|| bad(format!("messages[{i}].content is required"), None))?;
         let blocks = match content {
-            Value::String(s) => vec![json!({"type": "text", "text": s})],
-            Value::Array(blocks) => blocks.clone(),
+            Value::String(_) => &[][..],
+            Value::Array(blocks) => blocks.as_slice(),
             _ => {
                 return Err(bad(
                     format!("messages[{i}].content must be a string or blocks"),
@@ -96,10 +96,21 @@ fn parse_messages(
             },
             "",
         );
-        for block in &blocks {
+        // Borrow parsed blocks rather than duplicating every nested Value.
+        // String content is the equivalent of a single text block.
+        if let Value::String(s) = content {
+            message.content.push_str(s);
+        }
+        for block in blocks {
             let kind = block.get("type").and_then(Value::as_str).unwrap_or("");
             match (message.role, kind) {
-                (_, "text") => message.content += &text(&json!([block]), "text block")?,
+                (_, "text") => {
+                    let text = block
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| bad("text block supports only text blocks", None))?;
+                    message.content.push_str(text);
+                }
                 (Role::User, "image") => {
                     let what = format!("messages[{i}]");
                     message.content += &crate::media::anthropic_image(block, &what, images)?;
@@ -502,6 +513,45 @@ pub(crate) fn handle(mut stream: TcpStream, body: &[u8], shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn message_string_and_block_error_order_is_preserved() {
+        let mut images = vec![];
+        let items = [
+            json!({"role":"user","content":"plain"}),
+            json!({"role":"system","content":"context"}),
+            json!({"role":"user","content":""}),
+            json!({"role":"assistant","content":""}),
+            json!({"role":"assistant","content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}),
+        ];
+        let parsed = parse_messages(&items, &mut images).unwrap();
+        assert_eq!(
+            parsed
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>(),
+            ["plain", "context", "", "ab"]
+        );
+        for (item, expected) in [
+            (
+                json!({"role":"invalid","content":null}),
+                "messages[0].content must be a string or blocks",
+            ),
+            (
+                json!({"role":"invalid","content":[{"type":"text","text":null}]}),
+                "messages[0].role must be user, assistant or system",
+            ),
+            (
+                json!({"role":"user","content":[{"type":"text","text":null}]}),
+                "text block supports only text blocks",
+            ),
+        ] {
+            assert_eq!(
+                parse_messages(&[item], &mut images).unwrap_err().message,
+                expected
+            );
+        }
+    }
+
     #[test]
     fn converts_messages_tools_and_options() {
         let (r, model) = parse_request(

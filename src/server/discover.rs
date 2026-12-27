@@ -218,6 +218,26 @@ pub(super) mod tests {
     static COUNTING_ALLOCATOR: Counter = Counter;
 
     #[test]
+    fn anthropic_large_text_block_arrays_do_not_clone_the_input_tree() {
+        let text = "中文🦀abc".repeat(64);
+        let blocks: Vec<_> = (0..512)
+            .map(|_| json!({"type":"text","text":text,"cache_control":{"type":"ephemeral"}}))
+            .collect();
+        let input =
+            json!({"max_tokens":1,"messages":[{"role":"user","content":blocks}]}).to_string();
+        ALLOCS.with(|c| c.set(Some(0)));
+        let (out, _) = crate::anthropic::parse_request(input.as_bytes()).unwrap();
+        let allocs = ALLOCS.with(|c| c.replace(None).unwrap());
+        let crate::openai::Prompt::Chat { messages, .. } = out.prompt else {
+            panic!("chat prompt")
+        };
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].content, text.repeat(512));
+        eprintln!("request allocations: {allocs}");
+        assert!(allocs < 9000, "request allocations: {allocs}");
+    }
+
+    #[test]
     fn search_encoding_uses_no_per_byte_allocations() {
         let query = "qwen-._~ /?é😀&=".repeat(256);
         let expected = "qwen-._~%20%2F%3F%C3%A9%F0%9F%98%80%26%3D".repeat(256);
