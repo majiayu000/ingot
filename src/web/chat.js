@@ -251,10 +251,13 @@ function bubble(m, index, last) {
     meta.className = "meta";
     meta.textContent = m.meta || "";
     actions.append(meta);
-    if (index === last.assistant && !controller) actions.append(action("Retry", "Generate this answer again", regenerate));
     if (m.versions && m.versions.length && !m.streaming && !controller) actions.prepend(versionSwitcher(m));
   }
   if (!m.streaming) {
+    // regenerate() always targets the last question, even if it has no answer.
+    if (!controller && index >= 0 && index === Math.max(last.user, last.assistant)) {
+      actions.append(action("Retry", m.role === "user" ? "Try answering this message again" : "Generate this answer again", regenerate));
+    }
     const button = action("Copy", "Copy this message", () => copy(m.content, button));
     actions.append(button);
     if (index >= 0 && !controller) actions.append(action("Branch", "Start a new chat from this message", () => branchFrom(index)));
