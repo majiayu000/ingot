@@ -67,7 +67,7 @@ async function pull(name, total) {
     if (!response.ok) throw new Error(await failureOf(response));
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let text = "";
+    let text = "", succeeded = false;
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -77,6 +77,7 @@ async function pull(name, total) {
       for (const line of lines) {
         const event = JSON.parse(line);
         if (event.error) throw new Error(event.error);
+        if (event.status === "success") succeeded = true;
         if (event.digest) {
           state.files[event.digest] = event;
           state.done = Object.values(state.files).reduce((sum, f) => sum + f.completed, 0);
@@ -85,7 +86,14 @@ async function pull(name, total) {
       }
       showProgress(name);
     }
-    notify(`${titles[name] || name} is ready`, "The download finished. You can chat with it now.");
+    const title = titles[name] || name;
+    if (succeeded) {
+      notify(`${title} is ready`, "The download finished. You can chat with it now.");
+    } else {
+      const reason = "The connection closed before Ingot confirmed the download.";
+      libraryError = `${title}: ${reason}`;
+      notify(`${title}: download not confirmed`, reason);
+    }
   } catch (e) {
     if (e.name !== "AbortError") {
       libraryError = `${titles[name] || name}: ${e.message}`;
