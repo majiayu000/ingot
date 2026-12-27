@@ -325,7 +325,9 @@ function facts(pairs) {
   for (const [label, value] of pairs) box.append(element("span", "", label), value instanceof Node ? value : element("span", "", value));
   return box;
 }
+let detailRequest = 0;
 async function openModel(name) {
+  const request = ++detailRequest;
   go("model");
   const page = $("detail");
   page.replaceChildren(backButton());
@@ -333,9 +335,10 @@ async function openModel(name) {
   try {
     m = await json("/api/model?name=" + encodeURIComponent(name));
   } catch (e) {
-    page.append(element("div", "error-line", e.message));
+    if (request === detailRequest) page.append(element("div", "error-line", e.message));
     return;
   }
+  if (request !== detailRequest) return;
   const head = element("div", "head");
   const text = element("div");
   text.append(element("h1", "", m.title), element("p", "lead", m.custom ? `Custom model based on ${m.base}` : m.summary || ""));
@@ -385,7 +388,6 @@ async function openModel(name) {
   }
   const split = element("div", "split");
   split.append(here, panel);
-  // Replace rather than append: a second open may have finished first.
   page.replaceChildren(backButton(), head, stats, split);
   if (m.custom) {
     const box = element("div", "panel");
