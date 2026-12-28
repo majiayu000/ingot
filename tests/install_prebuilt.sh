@@ -25,6 +25,26 @@ printf '#!/bin/sh\necho ingot-fixture\n' > "$repo/target/release/ingot"
 chmod +x "$scratch"/tools/* "$repo/target/release/ingot"
 installer="$repo/scripts/install.sh"
 
+# Missing path arguments must fail before the installer handles other flags.
+# In particular, a preview request must not become a build or an install.
+for option in --prefix --binary; do
+  case "$option" in
+    --prefix) expected='install.sh: --prefix requires a directory' ;;
+    --binary) expected='install.sh: --binary requires a path' ;;
+  esac
+  for flag in '' --prefix --binary --no-build --yes --dry-run -h --help; do
+    result=0
+    output=$(bash "$installer" "$option" "$flag" 2>&1) || result=$?
+    [[ $result == 2 && $output == "$expected" ]] || {
+      printf 'unexpected result for %s %q: exit %s, %s\n' "$option" "$flag" "$result" "$output" >&2
+      exit 1
+    }
+  done
+  result=0
+  output=$(bash "$installer" "$option" 2>&1) || result=$?
+  [[ $result == 2 && $output == "$expected" ]]
+done
+
 # A source build still needs the compiler, even in a dry run.
 if bash "$installer" --dry-run > "$scratch/build" 2>&1; then
   echo 'source build unexpectedly accepted missing build tools' >&2

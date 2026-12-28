@@ -21,10 +21,19 @@ binary=""
 build=1
 yes=0
 dry_run=0
+# Known flags are never path values. Use ./--dry-run for a literal name.
+require_path_arg() {
+  case "$3" in
+    ''|--prefix|--binary|--no-build|--yes|--dry-run|-h|--help)
+      printf 'install.sh: %s requires %s\n' "$1" "$2" >&2
+      exit 2 ;;
+  esac
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --prefix) prefix="${2:?--prefix requires a directory}"; shift 2 ;;
-    --binary) binary="${2:?--binary requires a path}"; build=0; shift 2 ;;
+    --prefix) require_path_arg "$1" 'a directory' "${2-}"; prefix="$2"; shift 2 ;;
+    --binary) require_path_arg "$1" 'a path' "${2-}"; binary="$2"; build=0; shift 2 ;;
     --no-build) build=0; shift ;;
     --yes) yes=1; shift ;;
     --dry-run) dry_run=1; shift ;;
