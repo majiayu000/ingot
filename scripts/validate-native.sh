@@ -26,6 +26,8 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
 fi
 for name in QWEN_MODEL QWEN_DRAFT GLM_MODEL GLM_DRAFT DRAFT_VOCAB; do
   if [[ "$name" == DRAFT_VOCAB && -z "${!name:-}" ]]; then
+    # The MTP tests treat any set value, even "", as a vocabulary file path.
+    unset DRAFT_VOCAB
     continue
   fi
   if [[ -z "${!name:-}" || ! -f "${!name}" || ! -r "${!name}" ]]; then
