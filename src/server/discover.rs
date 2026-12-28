@@ -238,6 +238,32 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn disabled_openai_tools_do_not_clone_validated_definitions() {
+        let tools: Vec<_> = (0..512).map(|i| json!({"type":"function","function":{"name":format!("tool_{i}"),"description":"普通🦀".repeat(64),"parameters":{"type":"object","properties":{"x":{"type":"string"}}}}})).collect();
+        let body = |choice| {
+            json!({"messages":[{"role":"user","content":"q"}],"tools":tools,"tool_choice":choice})
+                .to_string()
+        };
+        let auto = body("auto");
+        let none = body("none");
+        let parse = |text: &str| {
+            ALLOCS.with(|c| c.set(Some(0)));
+            let request = crate::openai::parse_request(text.as_bytes(), true, "m").unwrap();
+            let count = ALLOCS.with(|c| c.replace(None).unwrap());
+            (request, count)
+        };
+        let (enabled, auto_count) = parse(&auto);
+        let (disabled, none_count) = parse(&none);
+        assert_eq!(enabled.tools, tools);
+        assert!(disabled.tools.is_empty());
+        eprintln!("enabled {auto_count} disabled {none_count}");
+        assert!(
+            auto_count >= none_count + 512,
+            "disabled definitions still cloned"
+        );
+    }
+
+    #[test]
     fn search_encoding_uses_no_per_byte_allocations() {
         let query = "qwen-._~ /?é😀&=".repeat(256);
         let expected = "qwen-._~%20%2F%3F%C3%A9%F0%9F%98%80%26%3D".repeat(256);
