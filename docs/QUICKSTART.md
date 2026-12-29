@@ -152,7 +152,8 @@ stop it.
 
 ### Keep it running in the background
 
-So you do not need a Terminal window open:
+To switch from the Terminal server above, press Ctrl-C in its window and wait
+for the shell prompt. The background service will use the same port (8080):
 
 ```sh
 ingot service install
@@ -188,18 +189,12 @@ around this: it has no password protection.
 
 ### Claude Code
 
-Claude Code sends a large set of instructions with every request, so start the
-server with a long context first:
+Leave the foreground or background server running. In your project folder,
+use the launcher to request a 65,536-token context on that server and start
+Claude Code:
 
 ```sh
-ingot serve --context 65536
-```
-
-Then, in another Terminal window, in your project folder:
-
-```sh
-ANTHROPIC_BASE_URL=http://127.0.0.1:8080 ANTHROPIC_API_KEY=local \
-  ANTHROPIC_MODEL=qwen3.8-iq2_xs CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 claude
+INGOT_HOST=http://127.0.0.1:8080 ingot launch claude --model qwen3.8-iq2_xs
 ```
 
 Replace `qwen3.8-iq2_xs` with the model you downloaded. Tool use (editing
@@ -208,7 +203,10 @@ files, running commands) works with Qwen-family models, not with GLM.
 ## Use it from your phone or another computer
 
 By default the server only answers your own Mac. To let other devices on
-**your home or office network** use it:
+**your home or office network** use it, first stop the foreground server with
+Ctrl-C if it is using port 8080. If you are keeping the background service on
+8080, add `--port 8081` to the command below and use `:8081` in both device
+URLs instead (choose another free port if 8081 is occupied):
 
 ```sh
 KEY=$(openssl rand -hex 24); echo "$KEY"
