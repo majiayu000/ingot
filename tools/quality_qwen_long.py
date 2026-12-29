@@ -5,10 +5,23 @@ from quality_qwen import normalize_zh, char_lcs_f1, math_answer, paired_bound
 
 manifest, reference, autoregressive, speculative, output = map(Path, sys.argv[1:])
 m=json.loads(manifest.read_text())
-def load(p):return {(r['category'],r['id']):r for r in map(json.loads,p.read_text().splitlines())}
-arms=[load(p) for p in (reference,autoregressive,speculative)]
-expected={(t['category'],t['id']) for t in m['tasks']}
-assert all(set(x)==expected for x in arms)
+def index_rows(source, records):
+    result = {}
+    for row in records:
+        key = row['category'], row['id']
+        if key in result:
+            raise ValueError(f'{source}: duplicate task {key!r}')
+        result[key] = row
+    return result
+
+expected = set(index_rows(manifest, m['tasks']))
+arms = []
+for path in (reference, autoregressive, speculative):
+    arm = index_rows(path, map(json.loads, path.read_text().splitlines()))
+    missing, extra = expected - arm.keys(), arm.keys() - expected
+    if missing or extra:
+        raise ValueError(f'{path}: task IDs differ (missing={missing!r}, extra={extra!r})')
+    arms.append(arm)
 rows=[]
 for task in m['tasks']:
     key=task['category'],task['id'];scores=[]
