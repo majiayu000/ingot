@@ -17,7 +17,7 @@ def char_lcs_f1(answer, reference):
 
 def math_answer(s):
     marker='####' in s;tail=s.rsplit('####',1)[-1] if marker else s
-    values=re.findall(r'(?<![\w.])[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)',tail)
+    values=re.findall(r'(?<![\w.])[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?',tail)
     if not values:return None,marker
     try:return decimal.Decimal((values[0] if marker else values[-1]).replace(',','')),marker
     except decimal.InvalidOperation:return None,marker
