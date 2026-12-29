@@ -24,10 +24,16 @@ Open the disk image and drag Ingot to Applications. No Rust toolchain is needed.
 `.sha256` file from the same release, then run:
 
 ```sh
-shasum -a 256 -c ingot-0.1.0-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf ingot-0.1.0-aarch64-apple-darwin.tar.gz
-./ingot-0.1.0-aarch64-apple-darwin/ingot --version
+shasum -a 256 -c ingot-0.1.0-aarch64-apple-darwin.tar.gz.sha256 &&
+  tar -xzf ingot-0.1.0-aarch64-apple-darwin.tar.gz &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 ./ingot-0.1.0-aarch64-apple-darwin/ingot "$HOME/.local/bin/ingot" &&
+  export PATH="$HOME/.local/bin:$PATH" &&
+  ingot --version
 ```
+
+This installs the CLI for your user. If a new terminal cannot find `ingot`, add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell startup file.
 
 To build the current source instead, install Rust 1.88+ and the Xcode Command
 Line Tools:
