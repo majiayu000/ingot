@@ -289,7 +289,8 @@ final class Engine: ObservableObject {
     }
 
     private static func freePort(from first: UInt16) -> UInt16? {
-        (first..<(first &+ 20)).first(where: isFree)
+        let last = UInt16(clamping: Int(first) + 19)
+        return (first...last).first(where: isFree)
     }
 
     private static func isFree(_ port: UInt16) -> Bool {
