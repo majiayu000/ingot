@@ -61,7 +61,7 @@ Use `ingot chat MODEL` for advanced settings after downloading.
 | --- | --- |
 | `cargo: command not found` | Install Rust with [rustup](https://rustup.rs/), reopen the terminal, and retry installation. |
 | Compiler/linker missing | Run `xcode-select --install`, complete the macOS installer, then retry. |
-| `ingot: command not found` after installation | Use `~/.cargo/bin/ingot run` (or `$CARGO_HOME/bin/ingot` if you use a custom Cargo directory); add that bin directory to your shell's PATH. |
+| `ingot: command not found` after installation | After `scripts/install.sh`, run `~/.local/bin/ingot run`. If you used `--prefix DIR`, substitute that directory in `"DIR/bin/ingot" run`. After `cargo install`, use Cargo's install bin directory (normally `~/.cargo/bin/ingot run`). Add the applicable bin directory to PATH. |
 | Download interrupted | Run the same `ingot run MODEL` command again; completed shards and partial downloads are reused. |
 | Not enough disk space | Set `INGOT_MODELS` to a directory on a larger SSD before starting, e.g. `INGOT_MODELS=/Volumes/SSD/models ingot run`. Use that same setting on later runs. |
 | Model loading takes time | Wait for `Ready!`; loading large weights and compiling Metal shaders can take minutes. |
