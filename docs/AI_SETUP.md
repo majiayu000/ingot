@@ -87,10 +87,11 @@ Confirm the choice and the download size with the user, then download:
 ingot pull MODEL
 ```
 
-`pull` resumes if interrupted (rerun the same command) and verifies SHA-256.
-Models go to `~/.cache/ingot/models` unless `INGOT_MODELS` is set; if the
-user wants another disk, set `INGOT_MODELS` and tell them it must be set the
-same way on every later run (and is recorded by `ingot service install`).
+`pull` resumes if interrupted and verifies SHA-256. Check the `Model directory:`
+line in `ingot models` before downloading. `INGOT_MODELS` overrides the Mac
+app’s model-folder setting; the fallback is `~/.cache/ingot/models`. If you
+set `INGOT_MODELS` for another disk, use it on later runs too (`ingot service
+install` records it). An existing model in that folder may be reused.
 
 ### Step 4: configure what the user wants
 
@@ -145,7 +146,9 @@ the key. Never expose it to the internet.
 
 Tell the user what was installed and where (`~/.local/bin/ingot`), which
 model was downloaded and its size, whether the service is installed, which
-URLs to use, and any change made to `~/.zshrc`. To undo everything:
-`ingot service uninstall`, delete `~/.local/bin/ingot`, delete the model
-folder (ask first; it is large and slow to re-download) and remove the
-`# ingot` PATH line from `~/.zshrc` if one was added.
+URLs to use, and any change made to `~/.zshrc`. When asked to uninstall, undo
+only changes made by this setup (service, CLI and shell startup line). Leave
+models in place by default. The model folder may also hold pre-existing weights
+and unrelated files. Never delete the whole folder. If the user wants to free
+space, identify the exact files this setup added, show their paths and ask
+which to remove. Leave reused files and files of uncertain origin alone.
