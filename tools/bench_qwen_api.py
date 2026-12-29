@@ -70,6 +70,7 @@ def quality_tasks(base,framework,model,e,out,reference):
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('framework',choices=['strata','omlx']);p.add_argument('output');p.add_argument('--depth',type=int,default=3);p.add_argument('--draft');p.add_argument('--strata-binary',type=Path);p.add_argument('--tasks-reference',type=Path);p.add_argument('--repeats',type=int,default=3);p.add_argument('--short',action='store_true',help='only the six 1K/4K cases for paired confirmation');a=p.parse_args()
+ if not a.tasks_reference and a.repeats < 1:p.error('--repeats must be at least 1 for a timing run')
  r=Path(__file__).resolve().parents[1];e=r/'evidence/qwen-mtp-20261013';x=r.parents[1]/'strata-comparison-20261010';out=Path(a.output);out.mkdir(exist_ok=False)
  port=next((n for n in range(5567,5587) if subprocess.run(['/usr/sbin/lsof','-nP',f'-iTCP:{n}','-sTCP:LISTEN'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==1),None)
  if port is None:raise RuntimeError('No free port in the assigned private test range')
