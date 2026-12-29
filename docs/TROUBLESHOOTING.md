@@ -240,12 +240,16 @@ or send fewer requests at once.
 ### Claude Code fails with a context error
 
 ```text
-prompt plus output exceeds context, or empty request
+this server's context length is N tokens; the request needs R (P prompt + C completion)
 ```
 
-Claude Code's instructions alone are about 25,000 tokens. Start the server
-with `--context 65536` (for the background service, run
-`ingot service install --context 65536`).
+Claude Code's instructions, tools and conversation all count toward the prompt.
+Ingot already lowers the requested completion to fit; if the prompt fills the
+context, shorten the conversation or use a larger context that your model and
+Mac can handle. For example, restart a foreground `ingot serve` with
+`--context 65536`; for `ingot serve MODEL`, set the positional context instead
+(`ingot serve MODEL 65536`). Keep your other options. For a background service,
+see [Background service problems](#background-service-problems) before reinstalling.
 
 ## Chatting
 
@@ -262,5 +266,22 @@ for example `ingot chat MODEL 32768` (uses more memory).
 
 `ingot service status` shows whether it is installed and running;
 `ingot service logs --lines 100` shows its recent log, where the messages on
-this page appear. To change settings, run `ingot service install` again with
-the new options; it replaces and restarts the service.
+this page appear. Reinstalling replaces the entire service configuration. To
+change one setting, first inspect the installed values:
+
+```sh
+plutil -p "$HOME/Library/LaunchAgents/com.ingot.serve.plist"
+```
+
+Keep the `--port`, `--default`, `--keep-alive` and `--context` values you aren't
+changing in `ProgramArguments`. Set `INGOT_MODELS` again if it appears under
+`EnvironmentVariables`. For example, if these are your existing values and
+only the context should change:
+
+```sh
+INGOT_MODELS="/Volumes/External SSD/models" ingot service install --dry-run \
+  --port 8081 --default qwen3-8b-q4_k_m --keep-alive 15m --context 65536
+```
+
+Substitute your own settings and omit options you never set. Check the preview,
+then repeat the same command without `--dry-run` to replace and restart the service.
