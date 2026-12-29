@@ -37,10 +37,15 @@ def main():
    else:
     for c,n in cases:
      name='pair%d-native-%s-%d'%(pair,c,n);row=execute(out,name,[bin,q,'48',str(n+256),'256','1',e/f'workloads/{c}-{n}.u32'],env,48)
-     if row['failure'] is None and (len(row['samples'])!=2 or (row['samples'][0]['tokens'],row['samples'][0]['stop'])!=(row['samples'][1]['tokens'],row['samples'][1]['stop'])):row['failure']='missing metrics/repeated output mismatch'
+     samples=row['samples']
+     if row['failure'] is None:
+      if len(samples)!=2 or any(type(s.get('round')) is not int or s['round']!=i for i,s in enumerate(samples)):
+       row['failure']='expected native warmup round 0 followed by measured round 1'
+      elif (samples[0]['tokens'],samples[0]['stop'])!=(samples[1]['tokens'],samples[1]['stop']):
+       row['failure']='missing metrics/repeated output mismatch'
      (out/(name+'.json')).write_text(json.dumps(row,indent=2)+'\n');jobs.append({'name':name,'exit':0 if row['failure'] is None else 98,'failure':row['failure'],'seconds':row['seconds']});(e/'best-paired-jobs.json').write_text(json.dumps(jobs,indent=2)+'\n')
      if row['failure']:raise RuntimeError(row['failure'])
-     sample=row['samples'][1];runs.append({'pair':pair,'arm':arm,'category':c,'input':n,'total_s':sample['total_s'],'first_visible_s':sample['first_visible_s'],'output_tokens':len(sample['tokens']),'stop':sample['stop'],'output_sha256':hashlib.sha256(json.dumps(sample['tokens']).encode()).hexdigest()});print(json.dumps(jobs[-1]),flush=True)
+     sample=samples[1];runs.append({'pair':pair,'arm':arm,'category':c,'input':n,'total_s':sample['total_s'],'first_visible_s':sample['first_visible_s'],'output_tokens':len(sample['tokens']),'stop':sample['stop'],'output_sha256':hashlib.sha256(json.dumps(sample['tokens']).encode()).hexdigest()});print(json.dumps(jobs[-1]),flush=True)
    (out/'runs.json').write_text(json.dumps(runs,indent=2)+'\n')
    for c,n in cases:
     rows=[v for v in runs if v['arm']==arm and v['category']==c and v['input']==n]
