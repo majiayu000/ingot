@@ -254,8 +254,13 @@ class Tokenizer:
         if b is None:
             if i < 0 or i >= len(self.tokens):
                 raise IndexError("token id %d is outside the vocabulary (%d)" % (i, len(self.tokens)))
+            token = self.tokens[i]
+            if token in self.special_tokens:
+                # Control and user-defined tokens spell literal text, not byte-BPE symbols.
+                b = cache[i] = token.encode("utf-8")
+                return b
             raw = bytearray()
-            for ch in self.tokens[i]:
+            for ch in token:
                 v = UNICODE_TO_BYTE.get(ch)
                 if v is None:
                     raise KeyError("token %d contains a character outside the byte alphabet: %r" % (i, ch))
