@@ -36,6 +36,7 @@ static bool callback(ggml_tensor * tensor, bool ask, void * opaque) {
 int main(int argc, char ** argv) {
     const bool tokenize = argc >= 2 && std::string(argv[1]) == "tokenize";
     if ((!tokenize && argc != 5) || (tokenize && argc != 4 && argc != 5)) return 1;
+    if (tokenize && argc == 5 && std::string(argv[4]) != "--special") return 1;
     llama_backend_init();
     ggml_backend_load_all();
     auto mp = llama_model_default_params();
@@ -50,7 +51,7 @@ int main(int argc, char ** argv) {
     const auto * vocab = llama_model_get_vocab(model);
     if (tokenize) {
         const std::string text = argv[3];
-        const bool special = argc == 5 && std::string(argv[4]) == "--special";
+        const bool special = argc == 5;
         int count = -llama_tokenize(vocab, text.data(), int(text.size()), nullptr, 0, false, special);
         std::vector<llama_token> ids(count);
         count = llama_tokenize(vocab, text.data(), int(text.size()), ids.data(), count, false, special);
