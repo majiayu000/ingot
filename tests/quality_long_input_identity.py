@@ -25,9 +25,10 @@ class InputIdentityTest(unittest.TestCase):
         files = {'manifest': json.dumps({'tasks': tasks})}
         files.update({arm: '\n'.join(map(json.dumps, rows)) for arm, rows in arms.items()})
         output = {}
+        read_text, read_bytes = Path.read_text, Path.read_bytes
         with patch.object(sys, 'argv', [str(SCRIPT), 'manifest', 'ref', 'ar', 'mtp', 'out']), \
-             patch.object(Path, 'read_text', lambda p: files[str(p)]), \
-             patch.object(Path, 'read_bytes', lambda p: files[str(p)].encode()), \
+             patch.object(Path, 'read_text', lambda p, *a, **kw: files[str(p)] if str(p) in files else read_text(p, *a, **kw)), \
+             patch.object(Path, 'read_bytes', lambda p, *a, **kw: files[str(p)].encode() if str(p) in files else read_bytes(p, *a, **kw)), \
              patch.object(Path, 'write_text', lambda p, s: output.update({str(p): s})), \
              contextlib.redirect_stdout(io.StringIO()):
             exec(compile(SOURCE, str(SCRIPT), 'exec', optimize=optimize), {'__name__': '__main__'})
