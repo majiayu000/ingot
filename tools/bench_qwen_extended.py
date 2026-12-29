@@ -5,7 +5,7 @@ from apple_process_memory import MemoryMonitor
 from bench_qwen_pair import environment
 
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
-def execute(out,name,cmd,env,budget,timeout=1800):
+def execute(out,name,cmd,env,budget,timeout=1800,*,native=True):
  before=environment();start=time.monotonic();failure=None
  with (out/(name+'.stdout')).open('x') as stdout,(out/(name+'.stderr')).open('x') as stderr:
   p=subprocess.Popen(['/usr/bin/time','-l',*[str(x) for x in cmd]],env=env,stdout=stdout,stderr=stderr,start_new_session=True);monitor=MemoryMonitor(p.pid,True)
@@ -20,6 +20,8 @@ def execute(out,name,cmd,env,budget,timeout=1800):
  if code:failure=failure or 'process failure'
  elif memory['errors'] or not memory['samples'] or rss is None:failure='memory measurements unavailable'
  elif rss>budget*(1<<30) or memory['sampled_peak']['phys_footprint']>budget*(1<<30):failure='RSS or physical footprint exceeds budget'
+ # Native runs promise both allocation gates; the C++ calibration oracle emits neither.
+ elif native and (not rows or any(type(row.get(k)) is not int or row[k]<0 for row in rows for k in ('metal_peak_since_load','reserved_bytes'))):failure='native allocation measurements unavailable'
  elif any(row.get('metal_peak_since_load',0)>budget*(1<<30) or row.get('reserved_bytes',0)>budget*(1<<30) for row in rows):failure='native allocation exceeds budget'
  return {'name':name,'command':[str(x) for x in cmd],'before':before,'after':environment(),'exit':code,'failure':failure,'seconds':time.monotonic()-start,'peak_rss_bytes':rss,'memory':memory,'samples':rows}
 
@@ -42,7 +44,7 @@ def main():
    selected=[]
    for n in [1024,4096]:
     cmd=[oracle,q,e/('workloads/chinese-%d.u32'%n),str(n+256),'16','1',str(c['slots']),str(c['batch'])]
-    row=execute(out,'slots%d-batch%d-%d'%(c['slots'],c['batch'],n),cmd,env,a.budget_gib);jobs.append(row);(out/'runs.json').write_text(json.dumps(jobs,indent=2)+'\n')
+    row=execute(out,'slots%d-batch%d-%d'%(c['slots'],c['batch'],n),cmd,env,a.budget_gib,native=False);jobs.append(row);(out/'runs.json').write_text(json.dumps(jobs,indent=2)+'\n')
     if not row['failure'] and (len(row['samples'])!=2 or (row['samples'][0]['tokens'],row['samples'][0]['stop'])!=(row['samples'][1]['tokens'],row['samples'][1]['stop'])):row['failure']='missing/repeated result mismatch'
     selected.append(row);print(json.dumps({k:row[k] for k in ['name','exit','failure','seconds']}),flush=True)
    eligible=all(v['failure'] is None for v in selected);candidates.append({**c,'eligible':eligible,'geometric_total_s':math.exp(sum(math.log(v['samples'][1]['total_s']) for v in selected)/2) if eligible else None})
