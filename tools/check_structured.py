@@ -165,6 +165,14 @@ def post(base, path, body):
         return json.load(r)
 
 
+def parse_output(text):
+    # Python's decoder otherwise accepts non-JSON tokens such as NaN and Infinity.
+    def reject_constant(token):
+        raise ValueError(f"invalid JSON constant: {token}")
+
+    return json.loads(text, parse_constant=reject_constant)
+
+
 def main():
     base = sys.argv[1].rstrip("/")
     failures = 0
@@ -189,7 +197,7 @@ def main():
         tokens = r["usage"]["completion_tokens"]
         rates.append(tokens / elapsed)
         try:
-            value = json.loads(text)
+            value = parse_output(text)
             jsonschema.validate(value, schema or {"type": "object"})
             ok = choice["finish_reason"] == "stop"
             status = "ok" if ok else f"finish={choice['finish_reason']}"
@@ -206,7 +214,7 @@ def main():
         r = post(base, "/v1/messages", body)
         text = r["content"][0]["text"]
         try:
-            jsonschema.validate(json.loads(text), schema)
+            jsonschema.validate(parse_output(text), schema)
             status = "ok" if r["stop_reason"] == "end_turn" else r["stop_reason"]
         except Exception as e:
             status = f"INVALID: {e}"
