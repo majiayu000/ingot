@@ -26,13 +26,16 @@ int main(int argc,char**argv){
  auto mparams=mtmd_context_params_default();mparams.warmup=false;mparams.print_timings=false;
  auto*mctx=mtmd_init_from_file(argv[3],model,mparams);if(!mctx){llama_model_free(model);return 2;}
  int rc=0;
- if(mode=="embed"){
+ const int d=mode=="embed"?projection_dim(argv[3]):0;
+ if(mode=="embed"&&d<=0){
+  std::fprintf(stderr,"cannot determine a positive image projection dimension\n");rc=5;
+ }else if(mode=="embed"){
   auto*bitmap=load_image(mctx,argv[4]);if(!bitmap)return 3;
   std::string text=mtmd_get_marker(mctx);mtmd_input_text input{text.c_str(),text.size(),false,true};
   auto*chunks=mtmd_input_chunks_init();const mtmd_bitmap*bitmaps[]={bitmap};
   if(mtmd_tokenize(mctx,chunks,&input,bitmaps,1))return 4;
   for(size_t i=0;i<mtmd_input_chunks_size(chunks);++i){auto*c=mtmd_input_chunks_get(chunks,i);if(mtmd_input_chunk_get_type(c)!=MTMD_INPUT_CHUNK_TYPE_IMAGE)continue;
-   if(mtmd_encode_chunk(mctx,c))return 5;size_t n=mtmd_input_chunk_get_n_tokens(c);int d=projection_dim(argv[3]);
+   if(mtmd_encode_chunk(mctx,c))return 5;size_t n=mtmd_input_chunk_get_n_tokens(c);
    std::ofstream out(argv[5],std::ios::binary);out.write(reinterpret_cast<const char*>(mtmd_get_output_embd(mctx)),n*d*4);
    std::printf("tokens=%zu n_pos=%d embd=%d\n",n,mtmd_input_chunk_get_n_pos(c),d);}
   mtmd_input_chunks_free(chunks);mtmd_bitmap_free(bitmap);
