@@ -110,7 +110,10 @@ class GGUFFile:
 
     def _str(self, fh) -> str:
         (n,) = struct.unpack("<Q", fh.read(8))
-        return fh.read(n).decode("utf-8", "replace")
+        raw = fh.read(n)
+        if len(raw) != n:
+            raise ValueError(f"{self.path.name}: truncated GGUF string (expected {n} bytes, got {len(raw)})")
+        return raw.decode("utf-8", "replace")
 
     def _value(self, fh):
         (t,) = struct.unpack("<I", fh.read(4))
