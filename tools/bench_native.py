@@ -27,10 +27,13 @@ def samples(stdout):
         head = re.fullmatch(r"round=(\d+) stop=(\w+) token_ids=(\[.*\])", lines[index])
         if not head:
             raise ValueError("invalid benchmark output")
+        round_id = int(head[1])
+        if round_id != index // 2:
+            raise ValueError(f"expected round {index // 2}, got {round_id}")
         stats = lines[index + 1]
         durations = re.search(r"decode: \[(.*?)\]", stats)[1]
         decode = [seconds(s) for s in durations.split(", ") if s]
-        row = {"round": int(head[1]), "warmup": index == 0, "stop": head[2],
+        row = {"round": round_id, "warmup": round_id == 0, "stop": head[2],
                "tokens": ast.literal_eval(head[3]), "decode_seconds": decode}
         for key in ["load", "prefill", "first_token", "total", "read_time"]:
             row[key + "_seconds"] = seconds(re.search(rf"\b{key}: ([^,}}]+)", stats)[1])
