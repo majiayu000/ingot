@@ -65,14 +65,19 @@ def main() -> None:
     writer.close()
 
     check = gguf.GGUFReader(args.output)
-    assert check.get_field("strata.draft_vocab_ids").contents() == ids.tolist()
-    assert len(check.tensors) == len(reader.tensors)
+    if check.get_field("strata.draft_vocab_ids").contents() != ids.tolist():
+        raise ValueError("export verification failed: draft vocabulary IDs differ")
+    if len(check.tensors) != len(reader.tensors):
+        raise ValueError("export verification failed: tensor count differs")
     for old, new in zip(reader.tensors, check.tensors):
         expected = old.data[ids] if old.name == "output.weight" else old.data
-        assert old.name == new.name and old.tensor_type == new.tensor_type
-        assert np.array_equal(expected.view(np.uint8), new.data.view(np.uint8)), old.name
-    assert all(reader.fields[k].contents() == check.fields[k].contents()
-               for k in reader.fields if k.startswith("tokenizer."))
+        if old.name != new.name or old.tensor_type != new.tensor_type:
+            raise ValueError(f"export verification failed: tensor identity differs for {old.name}")
+        if not np.array_equal(expected.view(np.uint8), new.data.view(np.uint8)):
+            raise ValueError(f"export verification failed: tensor bytes differ for {old.name}")
+    if not all(reader.fields[k].contents() == check.fields[k].contents()
+               for k in reader.fields if k.startswith("tokenizer.")):
+        raise ValueError("export verification failed: tokenizer metadata differs")
     print(f"Exported {len(ids)}/{vocab} exact quantized rows to {args.output}")
 
 
