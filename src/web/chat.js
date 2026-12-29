@@ -94,6 +94,7 @@ async function writeChatSnapshot() {
   if (!chatsOnDisk) { save("chats", stored); return; }
   const response = await api("/api/chats", { method: "PUT", body: JSON.stringify(stored) }).catch(() => null);
   if (!response || !response.ok) $("status").textContent = "Conversations could not be saved" + (response ? " (HTTP " + response.status + ")." : ".");
+  else save("chatsMigrated", true, true);
 }
 // PUT replaces the entire history. Keep at most one request in flight and
 // take a fresh snapshot if another save was requested while it was pending.
@@ -121,9 +122,14 @@ async function readChats() {
   const response = await api("/api/chats").catch(() => null);
   if (response && response.ok) {
     chats = await response.json();
-    const old = load("chats", []);
-    // Chats from before they moved to a file.
-    if (!chats.length && Array.isArray(old) && old.length) { chats = old; persist(); }
+    if (!load("chatsMigrated", false)) {
+      if (chats.length) save("chatsMigrated", true, true);
+      else {
+        // Retry the legacy import until its first disk write succeeds.
+        const old = load("chats", []);
+        if (Array.isArray(old) && old.length) { chats = old; persist(); }
+      }
+    }
   } else {
     chatsOnDisk = false;
     chats = load("chats", []);

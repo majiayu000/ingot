@@ -71,3 +71,41 @@ test("new saves wait, coalesce, and still run after a rejected PUT", async () =>
   p.writes[2].finish();
   await settled();
 });
+
+test("a confirmed legacy import is not repeated after deleting the last chat", async () => {
+  const key = "ingot.chat.v1.chats";
+  const old = [{ id: "old", title: "Imported", system: "", messages: [], updated: 1 }];
+  const values = new Map([[key, JSON.stringify(old)]]);
+  let disk = [], allowWrite = false;
+  async function open() {
+    const p = chatPage();
+    const globals = p.run("globalThis");
+    globals.localStorage = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    };
+    globals.fetch = async (path, options) => {
+      assert.equal(path, "/api/chats");
+      if (options.method !== "PUT") return { ok: true, json: async () => structuredClone(disk) };
+      if (!allowWrite) return { ok: false, status: 503 };
+      disk = JSON.parse(options.body);
+      return { ok: true };
+    };
+    await p.run("readChats()");
+    return p;
+  }
+  let p = await open();
+  assert.equal(p.run("chats[0].id"), "old");
+  await p.run("writeChats()"); // The first import fails; allow a retry on reload.
+  allowWrite = true;
+  p = await open();
+  assert.equal(p.run("chats[0].id"), "old");
+  await p.run("writeChats()");
+  assert.deepEqual(disk, old);
+  p.run("renderChats()");
+  p.byId("chats").children[0].lastElementChild.onclick({ stopPropagation() {} });
+  await p.run("writeChats()");
+  assert.deepEqual(disk, []);
+  p = await open();
+  assert.equal(p.run("chats.length"), 0);
+});
