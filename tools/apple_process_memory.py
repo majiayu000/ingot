@@ -20,9 +20,12 @@ def usage(pid):
     return {name:int(getattr(value,name)) for name in ('wired_size','resident_size','phys_footprint','pageins','diskio_bytesread','diskio_byteswritten','proc_start_abstime')}
 def children(pid):
     buffer=(ctypes.c_int*64)()
+    # libproc can also return zero on syscall failure; zero with no errno is an empty list.
+    ctypes.set_errno(0)
     n=lib.proc_listchildpids(pid,buffer,ctypes.sizeof(buffer))
-    if n<0:raise OSError(ctypes.get_errno(),'proc_listchildpids',pid)
-    return [int(x) for x in buffer if x>0]
+    error=ctypes.get_errno()
+    if n<0 or (n==0 and error):raise OSError(error or errno.EIO,'proc_listchildpids',pid)
+    return [int(x) for x in buffer[:n] if x>0]
 class MemoryMonitor:
     def __init__(self,pid,follow_time_child=False):
         self.pid=pid;self.follow=follow_time_child;self.samples=[];self.errors=[];self.ended=threading.Event();self.start=time.monotonic()
