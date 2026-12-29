@@ -5,7 +5,7 @@ use crate::{Result, invalid};
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -316,14 +316,16 @@ fn logs(args: &[OsString]) -> Result<()> {
         }
         line.clear();
     }
+    let mut output = std::io::stdout().lock();
     for line in tail {
         // Match str::lines: remove CR only as part of CRLF, and print
         // a final unterminated line with the same newline as before.
         let text = line
             .strip_suffix('\n')
             .map_or(line.as_str(), |l| l.strip_suffix('\r').unwrap_or(l));
-        println!("{text}");
+        writeln!(output, "{text}")?;
     }
+    output.flush()?;
     Ok(())
 }
 
