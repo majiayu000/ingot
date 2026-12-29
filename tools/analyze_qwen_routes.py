@@ -7,7 +7,17 @@ from pathlib import Path
 import json,sys
 
 stdout,stderr,output=map(Path,sys.argv[1:])
-actual={x['round']:x for x in map(json.loads,[l for l in stdout.read_text().splitlines() if l.startswith('{')])}
+actual={}
+for line in stdout.read_text().splitlines():
+    if not line.startswith('{'):
+        continue
+    row=json.loads(line)
+    rnd=row['round']
+    if type(rnd) is not int or rnd != len(actual):
+        raise SystemExit(f"expected benchmark round {len(actual)}, got {rnd!r}")
+    actual[rnd]=row
+if not actual:
+    raise SystemExit("missing benchmark round 0")
 events=[];current=None;layers={};commands=defaultdict(list)
 for line in stderr.read_text().splitlines():
     if line.startswith('ROUND '):
