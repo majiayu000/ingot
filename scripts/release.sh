@@ -22,8 +22,8 @@ target_dir="${CARGO_TARGET_DIR:-$root/target}"
 dist="$root/dist"
 stem="$name-$version-$target"
 
-cargo build --release --locked --bin "$name"
-binary="$target_dir/release/$name"
+cargo build --release --locked --target "$target" --target-dir "$target_dir" --bin "$name"
+binary="$target_dir/$target/release/$name"
 if [[ "$(lipo -archs "$binary")" != arm64 ]]; then
   echo "unexpected architecture: $(lipo -archs "$binary")" >&2
   exit 1
