@@ -39,6 +39,7 @@ int main(int argc, char ** argv) {
                 else {
                     std::ofstream out(argv[4], std::ios::binary);
                     out.write(reinterpret_cast<const char *>(tokens.data()), n * sizeof(llama_token));
+                    out.close();  // Flush pending bytes before reporting success.
                     if (!out) rc = 3;
                     std::printf("{\"vocab\":%d,\"tokens\":%d,\"return\":%d}\n", nv, n, rc);
                 }
