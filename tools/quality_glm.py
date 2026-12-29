@@ -5,8 +5,17 @@ from quality_qwen import read_json,read_rows,score_tasks
 
 def compare_tf(manifest,reference,candidate,out):
     import numpy as np
-    reference=Path(reference);candidate=Path(candidate);r={(x['category'],x['id']):x for x in read_rows(reference/'scores.jsonl')};c={(x['category'],x['id']):x for x in read_rows(candidate/'scores.jsonl')}
-    if set(r)!=set(c) or len(r)!=len(manifest['teacher_forcing']):raise RuntimeError('incomplete/different TF documents')
+    reference=Path(reference);candidate=Path(candidate)
+    def key(row):return row['category'],row['id']
+    expected={key(doc) for doc in manifest['teacher_forcing']}
+    if len(expected)!=len(manifest['teacher_forcing']):raise RuntimeError('duplicate TF document in manifest')
+    def indexed(directory):
+        rows=read_rows(directory/'scores.jsonl')
+        index={key(row):row for row in rows}
+        if len(rows)!=len(index) or set(index)!=expected:
+            raise RuntimeError(f'incomplete, unexpected or duplicate TF documents in {directory}')
+        return index
+    r=indexed(reference);c=indexed(candidate)
     summary={};details=[];allkl=[];alltop=[];alloverlap=[];first=None
     for cat in ['zh','en','code','math','rare','total']:
         keys=[k for k in r if cat=='total' or k[0]==cat];nr=sum(r[k]['nll_sum'] for k in keys);nc=sum(c[k]['nll_sum'] for k in keys);tokens=sum(r[k]['tokens'] for k in keys)
