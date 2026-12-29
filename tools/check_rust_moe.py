@@ -75,6 +75,21 @@ class Reference:
         return routed + self.ffn(x, shared=True) * shared_weight, ids, weights
 
 
+def output_errors(actual, expected):
+    """Check finite FFN outputs and compute both error metrics in float64."""
+    np.testing.assert_equal(actual.shape, expected.shape)
+    actual64 = actual.astype(np.float64)
+    expected64 = expected.astype(np.float64)
+    if not np.isfinite(actual64).all() or not np.isfinite(expected64).all():
+        raise AssertionError("non-finite FFN output")
+    np.testing.assert_allclose(actual64, expected64, rtol=2e-4, atol=3e-5)
+    error = actual64 - expected64
+    relative_l2 = float(np.linalg.norm(error) / max(np.linalg.norm(expected64), 1e-30))
+    if relative_l2 > 2e-5:
+        raise AssertionError(f"relative L2 error {relative_l2} exceeds 2e-5")
+    return float(np.abs(error).max()), relative_l2
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", type=pathlib.Path, required=True)
@@ -105,12 +120,7 @@ def main():
             np.testing.assert_array_equal(actual_ids, ids)
             np.testing.assert_allclose(actual_weights, weights, rtol=2e-5, atol=2e-7)
             actual = np.fromfile(out, dtype="<f4")
-            np.testing.assert_equal(actual.shape, expected.shape)
-            np.testing.assert_allclose(actual, expected, rtol=2e-4, atol=3e-5)
-            error = actual.astype(np.float64) - expected.astype(np.float64)
-            relative_l2 = float(np.linalg.norm(error) / max(np.linalg.norm(expected), 1e-30))
-            if relative_l2 > 2e-5:
-                raise AssertionError(f"relative L2 error {relative_l2} exceeds 2e-5")
+            max_abs_error, relative_l2 = output_errors(actual, expected)
             # A bad input and an existing output must be errors, preserving artifacts.
             before = out.read_bytes()
             collision = subprocess.run(command, text=True, capture_output=True)
@@ -123,7 +133,7 @@ def main():
             if failure.returncode == 0 or bad_out.exists():
                 raise AssertionError("non-finite-input error contract failed")
             results.append({"case": name, "device": lines["device"], "selected_experts": actual_ids,
-                            "max_abs_error": float(np.abs(error).max()), "relative_l2_error": relative_l2,
+                            "max_abs_error": max_abs_error, "relative_l2_error": relative_l2,
                             "output_protection": "passed", "invalid_input": "passed"})
             print(f"{name}: PASS, max abs={results[-1]['max_abs_error']:.3g}, relative L2={relative_l2:.3g}", flush=True)
     report = {"stage": "single qwen4exp FFN; no attention, residual, tokenizer or text generation",
