@@ -57,9 +57,9 @@ fn main() -> Result<()> {
         )?;
         writeln!(
             out,
-            "{{\"category\":\"{}\",\"id\":\"{}\",\"stop\":\"{:?}\",\"tokens\":{:?},\"total_s\":{},\"prefill_s\":{},\"metal_peak_bytes\":{},\"prefill_block_tokens\":{},\"mtp\":{}}}",
-            f[0],
-            f[1],
+            "{{\"category\":{},\"id\":{},\"stop\":\"{:?}\",\"tokens\":{:?},\"total_s\":{},\"prefill_s\":{},\"metal_peak_bytes\":{},\"prefill_block_tokens\":{},\"mtp\":{}}}",
+            serde_json::to_string(f[0]).map_err(invalid)?,
+            serde_json::to_string(f[1]).map_err(invalid)?,
             result.stop,
             result.tokens,
             result.statistics.total.as_secs_f64(),
