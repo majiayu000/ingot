@@ -22,6 +22,10 @@ def main():
     maps['mtp_shared_head_norm']=('mtp_shared_head_norm-45.bin','mtp_shared_head_norm.bin');maps['logits']=('mtp_logits-45.bin','result_output.bin')
     positions=sorted((d for d in a.native.iterdir() if d.is_dir() and d.name.isdigit()),key=lambda x:int(x.name))
     if not positions:raise ValueError('No positions')
+    native_names={d.name for d in positions}
+    reference_names={d.name for d in a.reference.iterdir() if d.is_dir() and d.name.isdigit()}
+    if native_names!=reference_names:
+        raise ValueError(f'Different position directories: native-only={sorted(native_names-reference_names)}, reference-only={sorted(reference_names-native_names)}')
     rows=[]
     for directory in positions:
         metrics={}
