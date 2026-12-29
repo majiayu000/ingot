@@ -112,7 +112,7 @@ function renameChat(c, title) {
 }
 (() => {
   const REFRESH_MS = 5000;
-  let timer = null;
+  let timer = null, poll = 0;
 
   function greet() {
     const hour = new Date().getHours();
@@ -158,17 +158,29 @@ function renameChat(c, title) {
   }
   $("offline-retry").onclick = () => { if (!native({ action: "restart" })) refresh(); };
   $("first-pick").onclick = () => go("models");
-  async function refresh() {
+  function stopPolling() {
     clearTimeout(timer);
+    timer = null;
+    poll++;
+  }
+  async function refresh() {
+    stopPolling();
+    if (document.hidden) return;
+    const request = poll;
     try {
       const response = await api("/v1/status", {}, false);
+      if (request !== poll) return;
       if (response.status === 401) showEngine("Ingot", "API key needed", false);
       else if (!response.ok) throw new Error("HTTP " + response.status);
       else {
         const s = await response.json();
+        if (request !== poll) return;
         const m = s.memory;
         // Friendly names come from the catalog, which may not be loaded yet.
-        if (s.model && !titles[s.model] && !catalog) await catalogReady().catch(() => null);
+        if (s.model && !titles[s.model] && !catalog) {
+          await catalogReady().catch(() => null);
+          if (request !== poll) return;
+        }
         if (!s.model) showEngine("No model loaded", "Loads when you chat", false);
         else {
           const memory = m.recommended_working_set_bytes
@@ -179,10 +191,11 @@ function renameChat(c, title) {
       }
       engineDown(false);
     } catch (e) {
+      if (request !== poll) return;
       showEngine("Ingot", "Engine not running", false);
       engineDown(true);
     }
-    if (!document.hidden) timer = setTimeout(refresh, REFRESH_MS);
+    if (request === poll && !document.hidden) timer = setTimeout(refresh, REFRESH_MS);
   }
   // Starred chats stay at the top of the list.
   $("star").onclick = () => {
@@ -325,7 +338,10 @@ function renameChat(c, title) {
     }
   });
 
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { greet(); refresh(); } });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopPolling();
+    else { greet(); refresh(); }
+  });
   refresh();
 })();
 
