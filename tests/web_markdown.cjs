@@ -55,3 +55,13 @@ test("default lists keep their markup and overlong numbers stay text", () => {
   assert.equal(markdown("1. One\n- Bullet"), "<ol><li>One</li></ol><ul><li>Bullet</li></ul>");
   assert.equal(markdown("1234567890. Version"), "<p>1234567890. Version</p>");
 });
+
+test("escaped table pipes stay in their headers and body cells", () => {
+  const html = markdown(["| Status \\| flag | Result |", "| --- | --- |", "| `red\\|blue` | done |"].join("\n"));
+  assert.equal(html, "<table><tr><th>Status | flag</th><th>Result</th></tr><tr><td><code>red|blue</code></td><td>done</td></tr></table>");
+});
+
+test("table framing keeps empty cells and even backslashes before a delimiter", () => {
+  const html = markdown(["| A | B |", "| --- | --- |", "| path\\\\| |", "| | tail\\|"].join("\n"));
+  assert.equal(html, "<table><tr><th>A</th><th>B</th></tr><tr><td>path\\\\</td><td></td></tr><tr><td></td><td>tail|</td></tr></table>");
+});

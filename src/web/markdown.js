@@ -38,7 +38,25 @@ function highlight(code, lang) {
   return out + escapeHtml(code.slice(last));
 }
 const unescapeHtml = (text) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-const cells = (row) => row.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim());
+function cells(row) {
+  const body = row.trim().slice(1); // The caller matched the leading pipe.
+  const parts = [];
+  let cell = "", slashes = 0;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === "|" && slashes % 2 === 0) {
+      parts.push(cell.trim());
+      cell = "";
+    } else if (ch === "|") {
+      cell = cell.slice(0, -1) + "|"; // Remove just the pipe's escape.
+    } else {
+      cell += ch;
+    }
+    slashes = ch === "\\" ? slashes + 1 : 0;
+  }
+  if (cell || !parts.length) parts.push(cell.trim());
+  return parts;
+}
 function markdown(source) {
   const lines = escapeHtml(source).split("\n");
   const out = [];
