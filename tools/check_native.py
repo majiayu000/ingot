@@ -26,14 +26,14 @@ def main():
      suffix=name.lower()[:-1]+'K' if name.endswith('_K') else name.lower()
      fn=getattr(lib,'dequantize_row_'+suffix);fn.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_int64];fn.restype=None
      expected=np.empty(n,np.float32);source=ctypes.create_string_buffer(raw);fn(source,expected.ctypes.data,n)
-    dest=pathlib.Path(tmp)/f'{name}-{row}.f32';subprocess.run([str(a.binary),'dequant',str(a.model),t.name,str(row),str(dest)],check=True)
+    dest=pathlib.Path(tmp)/f'{name}-{row}.f32';subprocess.run([str(a.binary),'dev','dequant',str(a.model),t.name,str(row),str(dest)],check=True)
     actual=np.fromfile(dest,dtype='<f4');error=float(np.max(np.abs(actual-expected)))
     np.testing.assert_allclose(actual,expected,rtol=2e-6,atol=1e-8);report['formats'].append({'format':name,'tensor':t.name,'row':row,'max_abs':error})
   tk=None if a.tokenizer_oracle else Tokenizer.from_gguf(a.model)
   corpus=['','Hello, world!','你好，世界！','def f(x):\n\treturn x + 123','e\u0301\u0301 _j','😀🚀','  \r\n\r\n\t trailing  ','1234567890','<|im_start|>assistant\n<think>\n</think>','[gMASK]<sop><|user|>你好<|assistant|><think>','<tool_response>','<|im_star','\x00\x01\x7f','مرحبا','\u2028\u2029','x'*4096]
   for special in [False,True]:
    for text in corpus:
-    cmd=[str(a.binary),'tokenize',str(a.model),text]
+    cmd=[str(a.binary),'dev','tokenize',str(a.model),text]
     # The argv interface cannot represent NUL; test that case through the library suite.
     if '\x00' in text:continue
     if special:cmd+=['--special']
