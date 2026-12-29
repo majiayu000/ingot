@@ -2,7 +2,7 @@
 // restarts: the Mac app does that itself, a terminal user does it by hand.
 "use strict";
 (() => {
-  let settings = null, models = [], message = "", update = null;
+  let settings = null, models = [], message = "", update = null, modelListError = "";
 
   function switchButton(key) {
     const node = element("button", "switch");
@@ -78,9 +78,13 @@
     theme.append(new Option("Match system", "system"), new Option("Light", "light"), new Option("Dark", "dark"));
     theme.value = load("theme", "system");
     theme.onchange = () => { save("theme", theme.value, true); applyTheme(theme.value); };
+    // Retain the saved selection and disable only this control while its choices are unavailable.
+    const choices = modelListError ? (settings.default_model ? [settings.default_model] : []) : models;
+    const defaultModel = picker("default_model", [["", "Most recent"], ...choices.map((m) => [m, titles[m] || m])]);
+    defaultModel.disabled = !!modelListError;
     const general = [element("h2", "", "General"),
       row("Appearance", "", theme),
-      row("Default model", "Used for new chats and connected apps", picker("default_model", [["", "Most recent"], ...models.map((m) => [m, titles[m] || m])])),
+      row("Default model", modelListError || "Used for new chats and connected apps", defaultModel),
       row("Context length", "Longer context needs more memory", picker("context", contexts)),
       row("Unload after idle", "Frees memory when you stop chatting", picker("keep_alive", [["5m", "5 minutes"], ["10m", "10 minutes"], ["1h", "1 hour"], ["-1", "Never"]])),
       row("Model folder", settings.models_dir || (catalog ? catalog.directory : ""), folder),
@@ -146,14 +150,21 @@
       settings = await json("/api/settings");
       // The model folder shown when none is set comes from the catalog.
       if (!settings.models_dir && !catalog) await catalogReady().catch(() => null);
-      models = (await json("/v1/models")).data.map((m) => m.id);
-      if (settings.check_updates) {
+      // A catalog error must not hide the controls needed to repair it.
+      try {
+        models = (await json("/v1/models")).data.map((m) => m.id);
+        modelListError = "";
+      } catch (e) {
+        modelListError = "Could not list models: " + e.message;
+      }
+      if (!modelListError && settings.check_updates) {
         json("/api/update").then((u) => {
           update = u.available ? `Version ${u.latest} is available` : `Version ${u.current} is up to date`;
           render();
         }).catch(() => { update = "Could not check for updates"; render(); });
       }
     } catch (e) {
+      settings = null;
       $("preferences").replaceChildren(element("h1", "", "Settings"), element("div", "error-line", "Settings are available only on this Mac. " + e.message));
       return;
     }
