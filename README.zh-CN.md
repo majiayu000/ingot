@@ -23,10 +23,16 @@ Ingot 是一个 Rust 程序，使用自己的 Metal kernel，运行时不依赖 
 `.sha256` 文件，然后运行：
 
 ```sh
-shasum -a 256 -c ingot-0.1.0-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf ingot-0.1.0-aarch64-apple-darwin.tar.gz
-./ingot-0.1.0-aarch64-apple-darwin/ingot --version
+shasum -a 256 -c ingot-0.1.0-aarch64-apple-darwin.tar.gz.sha256 &&
+  tar -xzf ingot-0.1.0-aarch64-apple-darwin.tar.gz &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 ./ingot-0.1.0-aarch64-apple-darwin/ingot "$HOME/.local/bin/ingot" &&
+  export PATH="$HOME/.local/bin:$PATH" &&
+  ingot --version
 ```
+
+这会把 CLI 安装到当前用户的目录。如果新开的终端找不到 `ingot`，请把
+`export PATH="$HOME/.local/bin:$PATH"` 加到 shell 配置文件中。
 
 如果要从当前源码构建，需要 Rust 1.88 及以上和 Xcode 命令行工具：
 
