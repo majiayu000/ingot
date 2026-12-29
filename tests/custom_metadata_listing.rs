@@ -67,6 +67,45 @@ fn directories_with_json_suffix_do_not_hide_saved_models() {
 }
 
 #[test]
+fn listing_reuses_storage_without_retaining_previous_file_bytes() {
+    let root = Scratch(std::env::temp_dir().join(format!(
+        "ingot-custom-reuse-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    let dir = root.0.join("custom");
+    fs::create_dir_all(&dir).unwrap();
+    let mut expected = Vec::new();
+    for (name, size) in [("z", 32768), ("b", 0), ("a", 511), ("c", 65536)] {
+        let value = serde_json::json!({
+            "name": name,
+            "base": "local",
+            "system": "x".repeat(size),
+            "parameters": {"temperature": 0.5}
+        });
+        fs::write(
+            dir.join(format!("{name}.json")),
+            serde_json::to_vec(&value).unwrap(),
+        )
+        .unwrap();
+        expected.push(load(&root.0, name).unwrap().unwrap());
+    }
+    expected.sort_by(|a, b| a.name.cmp(&b.name));
+    assert_eq!(list(&root.0).unwrap(), expected);
+
+    fs::write(dir.join("empty.json"), "").unwrap();
+    assert!(
+        list(&root.0)
+            .unwrap_err()
+            .to_string()
+            .contains("empty.json")
+    );
+}
+
+#[test]
 fn loading_matches_borrowed_metadata_decoder() {
     use ingot::models::custom::Custom;
     use serde_json::{Value, json};
