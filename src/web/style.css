@@ -254,6 +254,7 @@ h1 { margin: 0; font: 400 32px/1.2 var(--serif); letter-spacing: -.015em; }
 .switch[aria-checked="true"]::after { left: 16px; }
 .field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .field textarea { min-height: 190px; resize: vertical; line-height: 1.5; font-size: 14px; }
+.field textarea.stop-sequence { min-height: 0; }
 .slider { display: grid; gap: 3px; font-size: 13px; }
 .slider div { display: flex; justify-content: space-between; }
 .slider input { min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }

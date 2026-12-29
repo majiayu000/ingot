@@ -430,9 +430,16 @@ function openCustom(existing) {
   const system = element("textarea");
   system.value = start.system || "";
   system.placeholder = "How this model should behave";
-  const stops = element("input");
-  stops.value = (parameters.stop || []).join(", ");
-  stops.placeholder = "Comma separated";
+  // The API accepts up to four literal strings. Keep untouched originals,
+  // since a textarea normalizes CRLF even if the user never edits it.
+  const stopValues = [...(parameters.stop || [])];
+  const stopFields = Array.from({ length: 4 }, (_, i) => {
+    const input = element("textarea", "stop-sequence");
+    input.rows = 1;
+    input.value = stopValues[i] || "";
+    input.oninput = () => { stopValues[i] = input.value; };
+    return field("Stop sequence " + (i + 1), input);
+  });
   const message = element("div", "error-line");
   const sliders = element("div", "panel");
   sliders.append(element("h2", "", "Parameters"));
@@ -450,7 +457,7 @@ function openCustom(existing) {
   }
   async function submit() {
     const merged = Object.assign({}, parameters, changed);
-    const stop = stops.value.split(",").map((s) => s.trim()).filter(Boolean);
+    const stop = stopValues.filter(Boolean);
     if (stop.length) merged.stop = stop; else delete merged.stop;
     try {
       await json("/api/create", { method: "POST", body: JSON.stringify({ model: name.value.trim(), from: base.value, system: system.value, parameters: merged }) });
@@ -480,7 +487,7 @@ function openCustom(existing) {
   };
   head.append(text, button("Import Modelfile", () => file.click()), button("Save model", submit, "gold"));
   const left = element("div", "panel");
-  left.append(field("Name", name), field("Based on", base), field("System prompt", system), field("Stop sequences", stops));
+  left.append(field("Name", name), field("Based on", base), field("System prompt", system), ...stopFields);
   const split = element("div", "split");
   split.append(left, sliders);
   page.replaceChildren(backButton(), head, message, split, file);
