@@ -92,17 +92,17 @@
   function visibleMonitor() {
     return document.body.dataset.view === "monitor" && !document.hidden;
   }
-  async function refresh() {
+  async function refresh(ask = false) {
     stopPolling();
     if (!visibleMonitor()) return;
     const request = poll;
     try {
-      const response = await api("/v1/status", {}, false);
+      const response = await api("/v1/status", {}, ask);
       if (request !== poll) return;
       if (response.status === 401) {
         const button = document.createElement("button");
         button.textContent = "Enter API key";
-        button.onclick = async () => { await api("/v1/status"); refresh(); };
+        button.onclick = () => refresh(true);
         $("cards").replaceChildren(card("Monitor", "API key required", "this server was started with --api-key"));
         $("recent").replaceChildren(button);
         return;
@@ -114,6 +114,7 @@
     } catch (e) {
       if (request !== poll) return;
       $("cards").replaceChildren(card("Monitor", "Server unreachable", e.message || String(e)));
+      $("recent").replaceChildren();
     }
     if (request === poll && visibleMonitor()) timer = setTimeout(refresh, REFRESH_MS);
   }
