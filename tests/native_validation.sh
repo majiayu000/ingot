@@ -8,6 +8,14 @@ mkdir "$scratch/bin"
 cat > "$scratch/bin/cargo" <<'MOCK'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$NATIVE_TEST_CALLS"
+if [[ "${DRAFT_VOCAB+x}" == x && -z "$DRAFT_VOCAB" ]]; then
+  echo 'empty optional vocabulary leaked to Cargo' >&2
+  exit 20
+fi
+if [[ -n "${NATIVE_TEST_EXPECT_VOCAB:-}" && "${DRAFT_VOCAB:-}" != "$NATIVE_TEST_EXPECT_VOCAB" ]]; then
+  echo 'provided vocabulary did not reach Cargo' >&2
+  exit 21
+fi
 if [[ "${NATIVE_TEST_FAIL:-}" == yes && "$1" == test ]]; then
   echo 'simulated GPU test failure' >&2
   exit 19
@@ -20,7 +28,7 @@ export NATIVE_TEST_CALLS="$scratch/calls"
 touch "$scratch/main.gguf" "$scratch/draft.gguf"
 export QWEN_MODEL="$scratch/main.gguf" QWEN_DRAFT="$scratch/draft.gguf"
 export GLM_MODEL="$scratch/main.gguf" GLM_DRAFT="$scratch/draft.gguf"
-unset DRAFT_VOCAB
+unset DRAFT_VOCAB NATIVE_TEST_EXPECT_VOCAB
 
 if QWEN_MODEL='' bash "$root/scripts/validate-native.sh" "$scratch/missing.log" > "$scratch/missing.out" 2>&1; then
   echo 'missing weights incorrectly passed' >&2
@@ -39,10 +47,22 @@ set -e
 : > "$NATIVE_TEST_CALLS"
 bash "$root/scripts/validate-native.sh" "$scratch/passed.log" > "$scratch/passed.out" 2>&1
 grep -q '^PASS:' "$scratch/passed.log"
+grep -Fq 'DRAFT_VOCAB=full vocabulary' "$scratch/passed.log"
 grep -q -- '--test-threads=1' "$NATIVE_TEST_CALLS"
 grep -q -- '--test tokenizer --test projections' "$NATIVE_TEST_CALLS"
 grep -q -- 'state_cancellation_memory_and_reuse -- --ignored --exact' "$NATIVE_TEST_CALLS"
 grep -q -- '--test glm --test mtp --test glm_mtp' "$NATIVE_TEST_CALLS"
+
+# An explicitly empty optional vocabulary must behave like an unset variable.
+DRAFT_VOCAB='' bash "$root/scripts/validate-native.sh" "$scratch/empty-vocab.log" > "$scratch/empty-vocab.out" 2>&1
+grep -q '^PASS:' "$scratch/empty-vocab.log"
+grep -Fq 'DRAFT_VOCAB=full vocabulary' "$scratch/empty-vocab.log"
+
+# A provided vocabulary still reaches the regression commands by absolute path.
+DRAFT_VOCAB="$scratch/draft.gguf" NATIVE_TEST_EXPECT_VOCAB="$scratch/draft.gguf" \
+  bash "$root/scripts/validate-native.sh" "$scratch/vocab.log" > "$scratch/vocab.out" 2>&1
+grep -q '^PASS:' "$scratch/vocab.log"
+grep -Fq "DRAFT_VOCAB=$scratch/draft.gguf" "$scratch/vocab.log"
 
 # Invocation from another directory must not change the meaning of model paths.
 (
@@ -52,4 +72,4 @@ grep -q -- '--test glm --test mtp --test glm_mtp' "$NATIVE_TEST_CALLS"
 )
 grep -Fq "QWEN_MODEL=$scratch/main.gguf" "$scratch/relative.log"
 grep -Fq "GLM_DRAFT=$scratch/draft.gguf" "$scratch/relative.log"
-echo 'Native validation orchestration: missing-input, failure, success and relative-path cases passed.'
+echo 'Native validation orchestration: missing-input, failure, success, optional-vocabulary and relative-path cases passed.'
