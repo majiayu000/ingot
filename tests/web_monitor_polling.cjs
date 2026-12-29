@@ -18,7 +18,7 @@ function node() {
   };
 }
 
-function page() {
+function page(allowPrompt = false) {
   const byId = { cards: node(), recent: node() };
   const listeners = new Map(), timers = new Map(), requests = [];
   let nextTimer = 0;
@@ -32,10 +32,10 @@ function page() {
     $: (id) => byId[id], titles: {},
     setTimeout(cb) { const id = ++nextTimer; timers.set(id, cb); return id; },
     clearTimeout(id) { timers.delete(id); },
-    api(url, options, ask) {
+    api(url, options, ask = true) {
       assert.equal(url, "/v1/status");
-      assert.equal(ask, false);
-      return new Promise((resolve, reject) => requests.push({ resolve, reject }));
+      if (!allowPrompt) assert.equal(ask, false);
+      return new Promise((resolve, reject) => requests.push({ resolve, reject, ask }));
     },
   });
   function show(view) {
@@ -131,4 +131,36 @@ test("the current poll's error is visible and can recover on the next refresh", 
   await settle();
   assert.equal(p.model(), "recovered");
   assert.equal(p.timers.size, 1);
+});
+
+test("a Monitor key retry renders its own response without another status fetch", async () => {
+  const p = page(true);
+  p.show("monitor");
+  assert.equal(p.requests[0].ask, false);
+  p.requests[0].resolve({ status: 401 });
+  await settle();
+  const clicked = p.byId.recent.children[0].onclick();
+  assert.equal(p.requests[1].ask, true);
+  p.respond(1, "available");
+  await clicked;
+  assert.equal(p.model(), "available");
+  assert.equal(p.requests.length, 2);
+  assert.equal(p.timers.size, 1);
+});
+
+test("a failed Monitor key retry clears the obsolete prompt and resumes polling", async () => {
+  const p = page(true);
+  p.show("monitor");
+  p.requests[0].resolve({ status: 401 });
+  await settle();
+  const clicked = p.byId.recent.children[0].onclick();
+  p.requests[1].reject(new Error("fixture disconnected"));
+  await clicked;
+  assert.equal(p.model(), "Server unreachable");
+  assert.equal(p.byId.recent.children.length, 0);
+  p.tick();
+  assert.equal(p.requests[2].ask, false);
+  p.respond(2, "back online");
+  await settle();
+  assert.equal(p.model(), "back online");
 });
