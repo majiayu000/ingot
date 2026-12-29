@@ -1,6 +1,7 @@
 // Fixed-library public generation for frozen official-answer tasks.
 #include "llama.h"
 #include "ggml-backend.h"
+#include "task-json-string.h"
 #include <chrono>
 #include <fstream>
 #include <sstream>
@@ -21,7 +22,7 @@ int main(int argc,char**argv){
   for(size_t p=0;p<tokens.size();p+=1024){int n=std::min<size_t>(1024,tokens.size()-p);if(llama_decode(ctx,llama_batch_get_one(tokens.data()+p,n)))return 6;}
   llama_synchronize(ctx);double prefill=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();std::vector<int> output;const char*stop="Length";
   for(int i=0;i<cap;i++){const float*l=llama_get_logits_ith(ctx,-1);if(!l)return 7;int best=0;for(int j=0;j<nv;j++){if(!std::isfinite(l[j]))return 8;if(l[j]>l[best])best=j;}if(llama_vocab_is_eog(vocab,best)){stop="Eos";break;}output.push_back(best);token=best;if(i+1<cap&&llama_decode(ctx,llama_batch_get_one(&token,1)))return 9;}
-  llama_synchronize(ctx);double total=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();out.precision(17);out<<"{\"category\":\""<<cat<<"\",\"id\":\""<<id<<"\",\"stop\":\""<<stop<<"\",\"tokens\":[";for(size_t i=0;i<output.size();i++)out<<(i?",":"")<<output[i];out<<"],\"total_s\":"<<total<<",\"prefill_s\":"<<prefill<<"}\n";out.flush();std::printf("TASK %s/%s %s output_tokens=%zu seconds=%.3f\n",cat.c_str(),id.c_str(),stop,output.size(),total);std::fflush(stdout);
+  llama_synchronize(ctx);double total=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();out.precision(17);out<<"{\"category\":"<<task_json_string(cat)<<",\"id\":"<<task_json_string(id)<<",\"stop\":\""<<stop<<"\",\"tokens\":[";for(size_t i=0;i<output.size();i++)out<<(i?",":"")<<output[i];out<<"],\"total_s\":"<<total<<",\"prefill_s\":"<<prefill<<"}\n";out.flush();std::printf("TASK %s/%s %s output_tokens=%zu seconds=%.3f\n",cat.c_str(),id.c_str(),stop,output.size(),total);std::fflush(stdout);
  }
  llama_free(ctx);llama_model_free(m);llama_backend_free();return 0;
 }
