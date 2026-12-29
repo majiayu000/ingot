@@ -37,6 +37,7 @@ const NOTES = {
   custom: () => ["", ""],
 };
 let catalog = null, libraryError = "", confirming = "", tab = "installed";
+let searchRequest = 0;
 let results = null, resultFiles = {}, searching = false, supportedOnly = true, query = "";
 // Downloads this page runs: model name to its abort controller and progress.
 const running = new Map();
@@ -218,26 +219,35 @@ function installedPage(nodes) {
 }
 
 async function search(text) {
+  const request = ++searchRequest;
   query = text;
+  results = null;
   searching = true;
   resultFiles = {};
   libraryError = "";
   renderLibrary();
   try {
-    results = (await json("/api/search?q=" + encodeURIComponent(text))).results;
+    const data = await json("/api/search?q=" + encodeURIComponent(text));
+    if (request !== searchRequest) return;
+    results = data.results;
   } catch (e) {
+    if (request !== searchRequest) return;
     results = [];
     libraryError = "Search failed: " + e.message;
   }
   searching = false;
   renderLibrary();
-  $("hf-query").focus();
+  if (document.body.dataset.view === "models") $("hf-query")?.focus();
 }
 async function openRepository(id) {
+  const request = searchRequest;
   if (resultFiles[id]) { delete resultFiles[id]; return renderLibrary(); }
   try {
-    resultFiles[id] = (await json("/api/search/files?repo=" + encodeURIComponent(id))).files;
+    const data = await json("/api/search/files?repo=" + encodeURIComponent(id));
+    if (request !== searchRequest) return;
+    resultFiles[id] = data.files;
   } catch (e) {
+    if (request !== searchRequest) return;
     libraryError = `${id}: ${e.message}`;
   }
   renderLibrary();
