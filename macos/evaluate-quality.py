@@ -13,6 +13,15 @@ def records(path):
             if line.startswith('{"id":')]
 
 
+def top32(scores):
+    # Break ties by token ID even when the tie straddles the cutoff.
+    cutoff = np.partition(scores, -32)[-32]
+    higher = np.flatnonzero(scores > cutoff)
+    tied = np.flatnonzero(scores == cutoff)[:32 - higher.size]
+    ids = np.concatenate((higher, tied))
+    return ids[np.lexsort((ids, -scores[ids]))]
+
+
 def summarize(root):
     plan = json.loads((root / "evaluation-freeze.json").read_text())
     limits = plan["thresholds"]
@@ -46,9 +55,7 @@ def summarize(root):
             lq = right - right.max()
             lp -= np.log(np.exp(lp).sum())
             lq -= np.log(np.exp(lq).sum())
-            ka, kb = (np.argpartition(v, -32)[-32:] for v in (left, right))
-            ka = ka[np.lexsort((ka, -left[ka]))]
-            kb = kb[np.lexsort((kb, -right[kb]))]
+            ka, kb = top32(left), top32(right)
             values.append({"category": item["category"],
                            "kl": float(np.dot(np.exp(lp), lp - lq)),
                            "top1": bool(left.argmax() == right.argmax()),
