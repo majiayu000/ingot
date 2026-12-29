@@ -18,6 +18,13 @@ def artifact_paths(directory, stem):
     return tuple(directory / f"{stem}.{ext}" for ext in ("f32", "stdout", "stderr"))
 
 
+def read_logits(path, rows):
+    # np.fromfile silently discards an incomplete final float when count is implicit.
+    if path.stat().st_size % 4:
+        raise ValueError(f"partial float32 in logits: {path}")
+    return np.fromfile(path, dtype="<f4").reshape(rows, -1)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for key in ["baseline", "candidate", "model", "corpus", "output"]:
@@ -63,7 +70,7 @@ def main():
                                 "elapsed_seconds": time.time() - start})
             (a.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             result.check_returncode()
-            values = np.fromfile(logits, dtype="<f4").reshape(len(checkpoints), -1)
+            values = read_logits(logits, len(checkpoints))
             if values.shape[1] == 0 or not np.isfinite(values).all():
                 raise ValueError(f"invalid logits at {name}-{arm}")
             arrays.append(values)
@@ -86,7 +93,7 @@ def main():
             row["grouped"] = {"command": command, "returncode": result.returncode, "checkpoints": grouped}
             (a.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             result.check_returncode()
-            actual = np.fromfile(logits, dtype="<f4").reshape(len(grouped), -1)
+            actual = read_logits(logits, len(grouped))
             expected = arrays[0][np.asarray(grouped) - 1]
             row["grouped"]["bitwise_identical"] = actual.tobytes() == expected.tobytes()
             (a.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
