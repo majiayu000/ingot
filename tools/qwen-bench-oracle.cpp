@@ -25,16 +25,18 @@ int main(int argc,char**argv){
  for(int round=0;round<=repeats;round++){
   auto start=Clock::now();llama_memory_clear(llama_get_memory(ctx),true);
   for(size_t pos=0;pos<prompt.size();pos+=cp.n_batch){int n=std::min<size_t>(cp.n_batch,prompt.size()-pos);if(llama_decode(ctx,llama_batch_get_one(prompt.data()+pos,n)))return 5;}
-  llama_synchronize(ctx);double prefill=elapsed(start),first=0,visible=0;std::vector<int> output;const char*stop="Length";
+  llama_synchronize(ctx);double prefill=elapsed(start),first=0,visible=-1;std::vector<int> output;const char*stop="Length";
   for(int i=0;i<cap;i++){
    const float*l=llama_get_logits_ith(ctx,-1);if(!l)return 6;int best=0;
    for(int j=0;j<nv;j++){if(!std::isfinite(l[j]))return 7;if(l[j]>l[best])best=j;}
    if(i==0)first=elapsed(start);if(llama_vocab_is_eog(vocab,best)){stop="Eos";break;}
-   output.push_back(best);char piece[1024];int bytes=llama_token_to_piece(vocab,best,piece,sizeof(piece),0,false);if(!visible && bytes!=0)visible=elapsed(start);
+   output.push_back(best);char piece[1024];int bytes=llama_token_to_piece(vocab,best,piece,sizeof(piece),0,false);if(visible<0 && bytes!=0)visible=elapsed(start);
    token=best;if(i+1<cap){if(llama_decode(ctx,llama_batch_get_one(&token,1)))return 8;llama_synchronize(ctx);}
   }
   double total=elapsed(start);
-  std::printf("{\"round\":%d,\"load_s\":%.9f,\"prefill_s\":%.9f,\"first_token_s\":%.9f,\"first_visible_s\":%.9f,\"total_s\":%.9f,\"stop\":\"%s\",\"tokens\":[",round,load_s,prefill,first,visible,total,stop);
+  char visible_json[64]="null";
+  if(visible>=0)std::snprintf(visible_json,sizeof(visible_json),"%.9f",visible);
+  std::printf("{\"round\":%d,\"load_s\":%.9f,\"prefill_s\":%.9f,\"first_token_s\":%.9f,\"first_visible_s\":%s,\"total_s\":%.9f,\"stop\":\"%s\",\"tokens\":[",round,load_s,prefill,first,visible_json,total,stop);
   for(size_t i=0;i<output.size();i++)std::printf("%s%d",i?",":"",output[i]);std::printf("]}\n");std::fflush(stdout);
  }
  llama_free(ctx);llama_model_free(m);llama_backend_free();return 0;
