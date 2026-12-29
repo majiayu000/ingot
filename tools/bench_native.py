@@ -44,15 +44,17 @@ def summarize(rows):
     decode_count = sum(len(r["decode_seconds"]) for r in rows)
     decode_time = sum(sum(r["decode_seconds"]) for r in rows)
     result = {"requests": len(rows), "decode_steps": decode_count,
-              "weighted_decode_tokens_per_second": decode_count / decode_time}
+              "weighted_decode_tokens_per_second": decode_count / decode_time if decode_time else None}
     for key in ["total_seconds", "prefill_seconds", "first_token_seconds"]:
         values = [r[key] for r in rows]
         result[key] = {"mean": statistics.mean(values), "median": statistics.median(values),
                        "min": min(values), "max": max(values), "sample_variance": statistics.variance(values)}
-    rates = [len(r["decode_seconds"]) / sum(r["decode_seconds"]) for r in rows]
+    rates = [len(r["decode_seconds"]) / elapsed for r in rows
+             if (elapsed := sum(r["decode_seconds"])) > 0]
     result["decode_tokens_per_second"] = {
-        "median": statistics.median(rates), "min": min(rates), "max": max(rates),
-        "sample_variance": statistics.variance(rates)}
+        "median": statistics.median(rates) if rates else None,
+        "min": min(rates, default=None), "max": max(rates, default=None),
+        "sample_variance": statistics.variance(rates) if len(rates) >= 2 else None}
     return result
 
 
