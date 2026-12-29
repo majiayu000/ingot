@@ -49,7 +49,8 @@ class NativeRegressionSelection(unittest.TestCase):
     def test_non_object_does_not_create_output_directory(self):
         self.reject([], "corpus must be a JSON object")
 
-    def successful_run(self, name, *, include_long, count, expected_positions, expected_grouped=None):
+    def successful_run(self, name, *, include_long, count, expected_positions, expected_grouped=None,
+                       fragment=None):
         token_file = self.root / "tokens.u32"
         token_file.write_bytes(struct.pack(f"<{count}I", *([7] * count)))
         self.corpus.write_text(json.dumps({
@@ -71,6 +72,8 @@ class NativeRegressionSelection(unittest.TestCase):
             with Path(command[-1]).open("xb") as logits:
                 for n in positions:
                     logits.write(struct.pack("<ff", n, n + 0.25))
+                if fragment and command[-1].endswith(f"-{fragment[0]}.f32"):
+                    logits.write(fragment[1])
             print(f"stdout {len(calls)}", file=kwargs["stdout"])
             print(f"stderr {len(calls)}", file=kwargs["stderr"])
             calls.append(positions)
@@ -92,6 +95,20 @@ class NativeRegressionSelection(unittest.TestCase):
             self.assertEqual(calls[2], expected_grouped)
             self.assertEqual(row["grouped"]["checkpoints"], expected_grouped)
             self.assertTrue(row["grouped"]["bitwise_identical"])
+
+    def reject_fragment(self, stage, tail):
+        with self.assertRaisesRegex(ValueError, "partial float32"):
+            self.successful_run("qwen-small", include_long=False, count=1,
+                                expected_positions=[1], expected_grouped=[1], fragment=(stage, tail))
+
+    def test_rejects_trailing_fragment_in_baseline(self):
+        self.reject_fragment("A", b"x")
+
+    def test_rejects_trailing_fragment_in_candidate(self):
+        self.reject_fragment("B", b"xx")
+
+    def test_rejects_trailing_fragment_in_grouped_candidate(self):
+        self.reject_fragment("B-grouped", b"xxx")
 
     def test_ordinary_cases_still_report_and_compare_grouped_output(self):
         self.successful_run("qwen-small", include_long=False, count=9,
