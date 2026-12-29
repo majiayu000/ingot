@@ -65,3 +65,26 @@ test("table framing keeps empty cells and even backslashes before a delimiter", 
   const html = markdown(["| A | B |", "| --- | --- |", "| path\\\\| |", "| | tail\\|"].join("\n"));
   assert.equal(html, "<table><tr><th>A</th><th>B</th></tr><tr><td>path\\\\</td><td></td></tr><tr><td></td><td>tail|</td></tr></table>");
 });
+
+function link(label, href) {
+  return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + "</a>";
+}
+
+test("a parenthesized page name is part of the clickable destination", () => {
+  const url = "https://example.test/wiki/Rust_(programming_language)";
+  assert.equal(markdown("[Rust](" + url + ")."), "<p>" + link("Rust", url) + ".</p>");
+});
+
+test("nested parentheses end before a neighboring link or trailing punctuation", () => {
+  const a = "https://example.test/Foo_(Bar_(Baz))/index?q=(abc)";
+  const b = "http://example.test/next";
+  assert.equal(markdown("([A](" + a + "))[B](" + b + ")"),
+    "<p>(" + link("A", a) + ")" + link("B", b) + "</p>");
+});
+
+test("unfinished URLs stay text and do not consume a later complete link", () => {
+  const a = "[broken](https://example.test/a_(b)";
+  const b = "https://example.test/ok";
+  assert.equal(markdown(a + " then [ok](" + b + ")"),
+    "<p>" + a + " then " + link("ok", b) + "</p>");
+});
