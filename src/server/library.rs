@@ -19,6 +19,15 @@ fn io_error(e: std::io::Error) -> ApiError {
     ApiError::new(500, e.to_string())
 }
 
+/// Full artifact size for an app pull, including its optional draft head.
+/// Existing files and partial downloads may reduce actual transfer size.
+fn app_download_bytes(manifest: &models::Manifest, model: &models::Model) -> u64 {
+    let draft = model.draft.as_deref().and_then(|id| manifest.get(id).ok());
+    model
+        .download_bytes()
+        .saturating_add(draft.map_or(0, models::Model::download_bytes))
+}
+
 /// `GET /api/catalog`: this Mac and every model with how it would run here.
 pub(super) fn catalog(shared: &Shared) -> Result<Value, ApiError> {
     let local = shared.served.local()?;
@@ -52,7 +61,7 @@ pub(super) fn catalog(shared: &Shared) -> Result<Value, ApiError> {
             let (active, downloading) = state(&model.name);
             json!({
                 "name": model.name, "title": model.title, "summary": model.summary,
-                "download_bytes": model.download_bytes(), "present": present,
+                "download_bytes": app_download_bytes(manifest, model), "present": present,
                 "fit": fit_name, "context": context, "memory_gib": memory,
                 "recommended": index == best, "loaded": active, "downloading": downloading,
             })
@@ -244,7 +253,7 @@ pub(super) fn details(request: &HttpRequest, shared: &Shared) -> Result<Value, A
         value["context"] = json!(context);
         value["memory_gib"] = json!(memory);
         value["cap_gib"] = json!(mac.cap_gib);
-        value["download_bytes"] = json!(model.download_bytes());
+        value["download_bytes"] = json!(app_download_bytes(manifest, model));
         value["draft"] = json!(model.draft);
         value["files"] = json!(files);
         value["source"] = json!(format!("https://huggingface.co/{}", model.files[0].repo));
