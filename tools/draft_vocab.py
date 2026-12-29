@@ -120,6 +120,13 @@ def main() -> int:
     have = set(base)
     added = [i for i in range(n) if i not in have and (kinds[i] & want or i in from_corpus)]
     ids = base + added
+    if a.out:
+        if len(have) != len(base):
+            ap.error("draft vocabulary contains duplicate base IDs")
+        if not ids:
+            ap.error("draft vocabulary is empty")
+        if len(ids) >= n:
+            ap.error("draft vocabulary must be smaller than the full vocabulary")
 
     def stats(label, sel):
         counts = {nm: sum(1 for i in sel if nm in kinds[i]) for nm in SCRIPTS}
