@@ -109,3 +109,7 @@ fn loading_matches_borrowed_metadata_decoder() {
         }
     }
 }
+
+// The metadata CI integration target also covers GGUF metadata reads.
+#[path = "metadata/gguf_scalar_allocations.rs"]
+mod gguf_scalar_allocations;
