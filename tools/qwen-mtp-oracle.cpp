@@ -37,7 +37,10 @@ int main(int argc,char **argv) {
     std::ifstream tokens(argv[2],std::ios::binary);llama_token token;int rc=0;
     while(tokens.read(reinterpret_cast<char*>(&token),4)) {
         std::ifstream hidden(std::filesystem::path(argv[3])/std::to_string(trace.pos)/"mtp_h_input-48.bin",std::ios::binary);
-        if(!hidden.read(reinterpret_cast<char*>(batch.embd),width*4)){rc=4;break;}
+        if(!hidden.read(reinterpret_cast<char*>(batch.embd),width*4) ||
+           hidden.peek()!=std::char_traits<char>::eof() || !hidden.eof()){rc=4;break;}
+        for(int i=0;i<width;i++) if(!std::isfinite(batch.embd[i]))rc=4;
+        if(rc)break;
         batch.n_tokens=1;batch.token[0]=token;batch.pos[0]=trace.pos;batch.n_seq_id[0]=1;batch.seq_id[0][0]=0;batch.logits[0]=1;
         if(llama_decode(ctx,batch)){rc=5;break;}llama_synchronize(ctx);
         if(trace.failed){rc=6;break;}
