@@ -38,26 +38,37 @@ fn message_value(m: &Message) -> Value {
 /// Some templates, such as Phi-3's, have no system role and skip those
 /// messages without a word. Their text goes into the first user message.
 fn merge_system(messages: &mut Vec<Value>) {
-    let mut system = Vec::new();
-    messages.retain(|m| {
+    let mut system: Option<String> = None;
+    messages.retain_mut(|m| {
         let found = m["role"] == "system";
         if found {
-            system.push(m["content"].as_str().unwrap_or_default().to_owned());
+            let content = match m["content"].take() {
+                Value::String(content) => content,
+                _ => String::new(),
+            };
+            if let Some(text) = &mut system {
+                text.push_str("\n\n");
+                text.push_str(&content);
+            } else {
+                system = Some(content);
+            }
         }
         !found
     });
-    if system.is_empty() {
+    let Some(mut text) = system else {
         return;
-    }
-    let text = system.join("\n\n");
+    };
     match messages.iter_mut().find(|m| m["role"] == "user") {
         Some(user) => {
-            user["content"] = json!(format!(
-                "{text}\n\n{}",
-                user["content"].as_str().unwrap_or("")
-            ));
+            text.push_str("\n\n");
+            text.push_str(user["content"].as_str().unwrap_or(""));
+            user["content"] = Value::String(text);
         }
-        None => messages.insert(0, json!({"role": "user", "content": text})),
+        None => {
+            let mut message = json!({"role": "user"});
+            message["content"] = Value::String(text);
+            messages.insert(0, message);
+        }
     }
 }
 
