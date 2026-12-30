@@ -12,6 +12,7 @@ Requires an Apple Silicon Mac and four existing files:
 Use the first shard for each main model. No weights are downloaded.
 MTP tests default to a 44 GiB Qwen / 32 GiB GLM budget; use a Mac with
 enough free unified memory. See README.md for scope and release review.
+The log must be separate from all input model and vocabulary files.
 Logs default to evidence/native-<UTC timestamp>-<process ID>.log.
 HELP
   exit 0
@@ -42,6 +43,14 @@ done
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 log="${1:-$root/evidence/native-$(date -u +%Y%m%dT%H%M%SZ)-$$.log}"
+# tee truncates its output before Cargo reads the model files. Compare file
+# identities so alternate path spellings, symlinks and hard links are covered.
+for name in QWEN_MODEL QWEN_DRAFT GLM_MODEL GLM_DRAFT DRAFT_VOCAB; do
+  if [[ -n "${!name:-}" && "$log" -ef "${!name}" ]]; then
+    echo "Native acceptance log must be separate from $name." >&2
+    exit 2
+  fi
+done
 mkdir -p "$(dirname "$log")"
 manifest="$root/Cargo.toml"
 
