@@ -19,6 +19,7 @@ cd "$root"
 
 pkgid="$(cargo pkgid)"
 version="${pkgid##*[#@]}"
+target=aarch64-apple-darwin
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
 dist="$root/dist"
 app="$dist/Ingot.app"
@@ -29,7 +30,7 @@ sign_id="${INGOT_SIGN_ID:--}"
 notary=(--keychain-profile "${INGOT_NOTARY_PROFILE:-}")
 [ -z "${INGOT_NOTARY_KEYCHAIN:-}" ] || notary+=(--keychain "$INGOT_NOTARY_KEYCHAIN")
 
-cargo build --release --locked --bin ingot
+cargo build --release --locked --target "$target" --target-dir "$target_dir" --bin ingot
 swift build -c release --package-path app
 
 work="$(mktemp -d)"
@@ -55,7 +56,7 @@ rm -rf "${app:?}" "${dmg:?}" "${appcast:?}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 sed "s/VERSION/$version/g" app/Info.plist > "$app/Contents/Info.plist"
 cp "app/.build/release/Ingot" "$app/Contents/MacOS/Ingot"
-cp "$target_dir/release/ingot" "$app/Contents/Resources/ingot"
+cp "$target_dir/$target/release/ingot" "$app/Contents/Resources/ingot"
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/Ingot.icns"
 cp LICENSE kernels/NOTICE "$app/Contents/Resources/"
 cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE"
