@@ -128,6 +128,8 @@ def main():
       if usage is None or usage['prompt_tokens']!=len(tokens):raise RuntimeError('Missing/mismatched usage')
       if (usage.get('prompt_tokens_details') or {}).get('cached_tokens',0):raise RuntimeError('Unexpected prefix reuse')
       row['server']=usage;row['output_tokens']=usage['completion_tokens'];row['stop']=next((c['finish_reason'] for v in reversed(events) for c in v.get('choices',[]) if c.get('finish_reason')),None);current=(row['text'],row['stop'])
+     expected_stops=('eos','limit') if a.framework=='strata' else ('stop','length')
+     if row['stop'] not in expected_stops:raise RuntimeError('Unexpected timing stop reason '+str(row['stop']))
      (out/f'{cat}-{length}-{repeat}.json').write_text(json.dumps(row,ensure_ascii=False)+'\n')
      if previous is not None and previous!=current:raise RuntimeError('Repeated greedy output/stop differs')
      previous=current;print(json.dumps({k:row[k] for k in ['category','nominal_tokens','repeat','total_s','first_visible_s','output_tokens','stop']}),flush=True)
