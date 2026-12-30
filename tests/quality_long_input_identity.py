@@ -44,6 +44,24 @@ class InputIdentityTest(unittest.TestCase):
             with self.subTest(arm=name), self.assertRaisesRegex(ValueError, f'{name}: duplicate task'):
                 self.run_case(lambda _, arms: arms[name].insert(0, dict(arms[name][0], tokens=[9])))
 
+    def test_token_evidence_must_be_uint32_arrays_in_every_arm(self):
+        # Python compares True and 1.0 equal to 1. Strings and objects have a length too.
+        invalid = ([True], [1.0], ['1'], [-1], [2**32], '1', {'id': 1})
+        for name in ('ref', 'ar', 'mtp'):
+            for tokens in invalid:
+                with self.subTest(arm=name, tokens=tokens), self.assertRaisesRegex(
+                        ValueError, f'{name}: expected an array of uint32 token IDs'):
+                    self.run_case(lambda _, arms: arms[name][0].update(tokens=tokens))
+
+    def test_uint32_boundaries_and_empty_output_are_valid(self):
+        def change(_, arms):
+            for rows in arms.values():
+                rows[0]['tokens'] = [0, 2**32 - 1]
+                rows[1]['tokens'] = []
+        report = self.run_case(change)
+        self.assertTrue(report['summary']['total']['mtp_exact'])
+        self.assertEqual([row['mtp']['output_tokens'] for row in report['rows']], [2, 0, 1, 1])
+
     def test_duplicate_manifest_rejected(self):
         with self.assertRaisesRegex(ValueError, 'manifest: duplicate task'):
             self.run_case(lambda tasks, _: tasks.append(dict(tasks[0])))
