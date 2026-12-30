@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,12 +20,12 @@ class DocumentIdentity(unittest.TestCase):
         self.rows = [{"category": doc["category"], "id": doc["id"], "tokens": 1, "nll_sum": 1.0}
                      for doc in self.docs]
 
-    def compare(self, reference, candidate, docs=None):
+    def compare(self, reference, candidate, docs=None, read_logits=None):
         inputs = {Path("ref/scores.jsonl"): reference, Path("cand/scores.jsonl"): candidate}
         def read_scores(path):
             return "\n".join(json.dumps(row) for row in inputs[path])
         with (patch.object(Path, "read_text", read_scores),
-              patch.object(np, "fromfile", return_value=np.zeros(154880, dtype="<f4")),
+              patch.object(np, "fromfile", side_effect=read_logits, return_value=np.zeros(154880, dtype="<f4")),
               patch.object(Path, "write_text", autospec=True) as written,
               contextlib.redirect_stdout(io.StringIO())):
             quality_glm.compare_tf({"teacher_forcing": self.docs if docs is None else docs},
@@ -54,6 +55,40 @@ class DocumentIdentity(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.compare(padded, padded, [*self.docs, self.docs[0]])
 
+
+    def compare_bytes(self, side, payload):
+        read_file = np.fromfile
+        with tempfile.TemporaryFile() as good, tempfile.TemporaryFile() as bad:
+            good.write(bytes(154880 * 4))
+            bad.write(payload)
+            def read_logits(path, dtype):
+                f = bad if path == Path(side, "zh-expected.f32") else good
+                f.seek(0)
+                return read_file(f, dtype=dtype)
+            return self.compare(self.rows, self.rows, read_logits=read_logits)
+
+    def test_incomplete_float_cannot_disappear_in_either_arm(self):
+        row = bytes(154880 * 4)
+        for side in ("ref", "cand"):
+            for n in (1, 2, 3):
+                with self.subTest(side=side, trailing=n), self.assertRaisesRegex(ValueError, "byte length"):
+                    self.compare_bytes(side, row + bytes(n))
+
+    def test_short_row_and_nonfinite_values_are_rejected(self):
+        row = np.zeros(154880, dtype="<f4")
+        for side in ("ref", "cand"):
+            with self.subTest(side=side), self.assertRaisesRegex(ValueError, "byte length"):
+                self.compare_bytes(side, row[:-1].tobytes())
+            for value in (np.inf, np.nan):
+                bad = row.copy()
+                bad[-1] = value
+                with self.subTest(side=side, value=value), self.assertRaisesRegex(ValueError, "nonfinite"):
+                    self.compare_bytes(side, bad.tobytes())
+
+    def test_valid_binary_evidence_is_scored(self):
+        report = self.compare_bytes("cand", bytes(154880 * 4))
+        self.assertTrue(report["ppl_gate_passed"])
+        self.assertEqual((report["samples"], report["kl_max"], report["top1_fraction"]), (5, 0.0, 1.0))
 
 if __name__ == "__main__":
     unittest.main()
