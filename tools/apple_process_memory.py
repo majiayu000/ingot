@@ -29,12 +29,19 @@ def children(pid):
 class MemoryMonitor:
     def __init__(self,pid,follow_time_child=False):
         self.pid=pid;self.follow=follow_time_child;self.samples=[];self.errors=[];self.ended=threading.Event();self.start=time.monotonic()
+        self.identity=None
         self.thread=threading.Thread(target=self._run,daemon=True);self.thread.start()
     def _sample(self):
         try:
             pids=children(self.pid) if self.follow else [self.pid]
             if len(pids)>1:raise RuntimeError('time wrapper has multiple children; accounting scope is ambiguous')
-            for pid in pids:self.samples.append({'seconds':time.monotonic()-self.start,'pid':pid,**usage(pid)})
+            for pid in pids:
+                data=usage(pid)
+                identity=(pid,data['proc_start_abstime'])
+                if self.identity is not None and self.identity!=identity:
+                    raise RuntimeError('sampled process identity changed; accounting scope is ambiguous')
+                self.identity=identity
+                self.samples.append({'seconds':time.monotonic()-self.start,'pid':pid,**data})
         except OSError as error:
             # ESRCH is expected if the child exits between enumeration and sampling.
             if error.errno!=errno.ESRCH:self.errors.append(str(error))

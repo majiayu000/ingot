@@ -29,7 +29,7 @@ class ProcessMemoryChildren(unittest.TestCase):
     def sample(self, replies):
         with patch.object(memory.MemoryMonitor, "_run", lambda self: None):
             monitor = memory.MemoryMonitor(100, True)
-        usage = dict(wired_size=7, resident_size=8, phys_footprint=9)
+        usage = dict(wired_size=7, resident_size=8, phys_footprint=9, proc_start_abstime=11)
         with patch.object(memory, "usage", return_value=usage):
             for reply in replies:
                 with patch.object(memory.lib, "proc_listchildpids", side_effect=reply):
@@ -56,6 +56,37 @@ class ProcessMemoryChildren(unittest.TestCase):
         report = self.sample([child_result(2, pids=(42, 43))])
         self.assertIn("multiple children", report["errors"][0])
         self.assertEqual(report["samples"], [])
+
+    def identity_report(self, follow, observations):
+        with patch.object(memory.MemoryMonitor, "_run", lambda self: None):
+            monitor = memory.MemoryMonitor(100, follow)
+        for pid, start, footprint in observations:
+            row = dict(wired_size=2, resident_size=4, phys_footprint=footprint,
+                       proc_start_abstime=start)
+            with patch.object(memory, "children", return_value=[pid] if pid else []), \
+                 patch.object(memory, "usage", return_value=row):
+                monitor._sample()
+        return monitor.close()
+
+    def test_sequential_wrapper_children_do_not_share_a_peak(self):
+        report = self.identity_report(True, [(42, 11, 7), (None, 0, 0), (43, 22, 99)])
+        self.assertEqual([row["pid"] for row in report["samples"]], [42])
+        self.assertEqual(report["sampled_peak"]["phys_footprint"], 7)
+        self.assertEqual(len(report["errors"]), 1)
+
+    def test_reused_pid_does_not_replace_sampled_process(self):
+        for follow in (True, False):
+            with self.subTest(follow=follow):
+                report = self.identity_report(follow, [(100, 11, 7), (100, 22, 99)])
+                self.assertEqual([row["proc_start_abstime"] for row in report["samples"]], [11])
+                self.assertEqual(report["sampled_peak"]["phys_footprint"], 7)
+                self.assertEqual(len(report["errors"]), 1)
+
+    def test_same_process_still_updates_peaks_after_empty_enumeration(self):
+        report = self.identity_report(True, [(42, 11, 7), (None, 0, 0), (42, 11, 99)])
+        self.assertEqual(len(report["samples"]), 2)
+        self.assertEqual(report["sampled_peak"]["phys_footprint"], 99)
+        self.assertEqual(report["errors"], [])
 
     def test_explicit_negative_failure_still_recorded(self):
         self.assertEqual(len(self.sample([child_result(-1, errno.EIO)])["errors"]), 1)
