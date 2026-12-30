@@ -11,14 +11,17 @@ import check_structured as check
 
 
 class StructuredJsonTests(unittest.TestCase):
-    def check_run(self, answers):
+    def check_run(self, answers, messages=None):
         cases = [("test", schema, 0) for schema, _ in answers]
         texts = iter(text for _, text in answers)
-        messages = iter(['{"city":"X","country":"Y"}', '{"steps":["one"]}'])
+        if messages is None:
+            messages = [[{"type": "text", "text": text}]
+                        for text in ('{"city":"X","country":"Y"}', '{"steps":["one"]}')]
+        messages = iter(messages)
 
         def post(_base, path, _body):
             if path == "/v1/messages":
-                return {"content": [{"text": next(messages)}], "stop_reason": "end_turn"}
+                return {"content": next(messages), "stop_reason": "end_turn"}
             self.assertEqual(path, "/v1/chat/completions")
             return {"choices": [{"message": {"content": next(texts)}, "finish_reason": "stop"}],
                     "usage": {"completion_tokens": 1}}
@@ -29,6 +32,38 @@ class StructuredJsonTests(unittest.TestCase):
              contextlib.redirect_stdout(log), self.assertRaises(SystemExit) as result:
             check.main()
         return result.exception.code, log.getvalue()
+
+    def test_anthropic_validates_answer_text_after_thinking(self):
+        messages = [[{"type": "thinking", "thinking": "plan"},
+                     {"type": "text", "text": '{"city":"X",'},
+                     {"type": "text", "text": '"country":"Y"}'}],
+                    [{"type": "redacted_thinking", "data": "opaque"},
+                     {"type": "text", "text": '{"steps":[]}'}]]
+        code, log = self.check_run([(None, "{}")], messages)
+        self.assertEqual(code, 0, log)
+        self.assertIn("3/3 valid;", log)
+
+    def test_anthropic_cannot_pass_on_a_valid_prefix(self):
+        messages = [[{"type": "text", "text": '{"city":"X","country":"Y"}'},
+                     {"type": "text", "text": ' extra'}],
+                    [{"type": "text", "text": '{"steps":[]}'}]]
+        code, log = self.check_run([(None, "{}")], messages)
+        self.assertEqual(code, 1, log)
+        self.assertIn("2/3 valid;", log)
+
+    def test_anthropic_counts_missing_answers_and_finishes_summary(self):
+        messages = [[{"type": "thinking", "thinking": "no answer"}], []]
+        code, log = self.check_run([(None, "{}")], messages)
+        self.assertEqual(code, 1, log)
+        self.assertIn("1/3 valid;", log)
+
+    def test_anthropic_rejects_unrequested_tool_block(self):
+        messages = [[{"type": "text", "text": '{"city":"X","country":"Y"}'},
+                     {"type": "tool_use", "name": "fixture", "input": {}}],
+                    [{"type": "text", "text": '{"steps":[]}'}]]
+        code, log = self.check_run([(None, "{}")], messages)
+        self.assertEqual(code, 1, log)
+        self.assertIn("2/3 valid;", log)
 
     def test_bare_non_json_constants_fail(self):
         schema = check.obj({"value": check.N})
