@@ -40,6 +40,7 @@ def main():
                 record={'block':block,'config':label,'category':cat,'nominal_input':n,'command':cmd,'exit':code,'failure':failure,'seconds':time.monotonic()-start,'before':before,'after':environment(),'process_memory':memory,'peak_rss_bytes':rss,'samples':samples}
                 if code:record['failure']=failure or 'process failure'
                 elif len(samples)!=2:record['failure']='missing warm/hot metrics'
+                elif any(type(row.get('round')) is not int or row['round'] != i for i,row in enumerate(samples)):record['failure']='expected warmup round 0 followed by measured round 1'
                 elif any(row.get('mtp') is not (head is not None) for row in samples):record['failure']='reported MTP mode differs from requested configuration'
                 elif memory['errors'] or not memory['samples']:record['failure']='process memory accounting unavailable'
                 elif rss is None or rss>48*(1<<30) or memory['sampled_peak']['phys_footprint']>48*(1<<30) or any(x['metal_peak_since_load']>48*(1<<30) for x in samples):record['failure']='memory budget exceeded'
