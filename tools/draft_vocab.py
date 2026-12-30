@@ -56,6 +56,8 @@ def scripts_of(text: str) -> set[str]:
 def token_text(tok, i: int) -> str | None:
     """A token's text, or None when its bytes are not whole UTF-8 characters (a piece of one) or it is special."""
     try:
+        if tok.tokens[i] in tok.special_tokens:
+            return None
         return tok.token_bytes(i).decode("utf-8")
     except (KeyError, UnicodeDecodeError, IndexError):
         return None
