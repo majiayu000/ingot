@@ -9,8 +9,10 @@ pub use download::{Report, pull, pull_with};
 
 use crate::gguf::Gguf;
 use crate::{Result, invalid};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -642,29 +644,32 @@ pub fn list(manifest: &Manifest, root: &Path, device: &str, working_set: u64) ->
         "RESIDENT",
         "STATUS"
     );
-    let mut paths = Vec::new();
-    let mut wrong = Vec::new();
+    let mut paths = String::new();
+    let mut wrong = String::new();
     for m in &manifest.models {
         let present = colocated(&found, m);
         for f in &m.files {
             if sized(&found, f).is_none()
                 && let Some(p) = found.get(f.name()).and_then(|p| p.first())
             {
-                wrong.push(format!(
+                writeln!(
+                    wrong,
                     "  {}: {} bytes, expected {}",
                     p.display(),
                     file_len(p).unwrap_or(0),
                     f.size
-                ));
+                )
+                .expect("writing into String cannot fail");
             }
         }
         let status = if present.len() == m.files.len() {
-            paths.push(format!("  {}: {}", m.name, present[0].display()));
-            "present".to_string()
+            writeln!(paths, "  {}: {}", m.name, present[0].display())
+                .expect("writing into String cannot fail");
+            Cow::Borrowed("present")
         } else if present.is_empty() {
-            "missing".to_string()
+            Cow::Borrowed("missing")
         } else {
-            format!("partial {}/{}", present.len(), m.files.len())
+            Cow::Owned(format!("partial {}/{}", present.len(), m.files.len()))
         };
         let (kind, budget) = match m.kind {
             Kind::Main => {
@@ -689,23 +694,24 @@ pub fn list(manifest: &Manifest, root: &Path, device: &str, working_set: u64) ->
                 format!("+{}, used by its main model", gib(m.resident_bytes)),
             ),
         };
-        out += &format!(
-            "{:<26} {:<5} {:>10} {:>10}  {:<12} {budget}\n",
+        writeln!(
+            out,
+            "{:<26} {:<5} {:>10} {:>10}  {:<12} {budget}",
             m.name,
             kind,
             gib(m.download_bytes()),
             gib(m.resident_bytes),
             status
-        );
+        )
+        .expect("writing into String cannot fail");
     }
     if !paths.is_empty() {
-        out += &format!("\nPrimary files:\n{}\n", paths.join("\n"));
+        out.push_str("\nPrimary files:\n");
+        out.push_str(&paths);
     }
     if !wrong.is_empty() {
-        out += &format!(
-            "\nFiles with unexpected size (incomplete or another revision):\n{}\n",
-            wrong.join("\n")
-        );
+        out.push_str("\nFiles with unexpected size (incomplete or another revision):\n");
+        out.push_str(&wrong);
     }
     out += "\nPresence requires matching names and sizes in one directory; `ingot pull NAME` verifies SHA-256.\n\
 RESIDENT excludes Qwen's per_layer_token_embd table, which is read by row through mmap.\n\
