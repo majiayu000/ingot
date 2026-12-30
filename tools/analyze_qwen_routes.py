@@ -28,7 +28,8 @@ for line in stderr.read_text().splitlines():
         x=json.loads(line.split(' ',1)[1]);x['round']=current;x['key']=(x['shard'],x['offset']);x['layer']=layers[x['key']];events.append(x)
     elif line.startswith('COMMAND ') and current is not None:commands[current].append(json.loads(line.split(' ',1)[1]))
 geometry={x['key']:(x['slots'],x['slot_bytes']) for x in events}
-assert len(geometry) in (0,48)
+if len(geometry) not in (0,48):
+    raise SystemExit(f'incomplete route geometry: expected 0 or 48 keys, got {len(geometry)}')
 budget=sum(slots*size for slots,size in geometry.values())
 plain=defaultdict(OrderedDict);global_lru=OrderedDict();global_bytes=0
 predicted=defaultdict(OrderedDict);training=defaultdict(Counter);previous=None;prefetched=set()
@@ -78,7 +79,9 @@ for event in events:
     previous=event
 for rnd,m in metrics.items():
     measured=actual[rnd]
-    assert (m['plain_hits'],m['plain_misses'])==(measured['cache_hits'],measured['cache_misses']),('route trace does not reproduce actual cache accounting',rnd,m,measured)
+    traced=m['plain_hits'],m['plain_misses'];recorded=measured['cache_hits'],measured['cache_misses']
+    if traced!=recorded:
+        raise SystemExit(f'route trace does not reproduce actual cache accounting for round {rnd}: traced={traced}, recorded={recorded}')
     m['measured_read_s']=measured['read_s'];m['measured_total_s']=measured['total_s']
     m['ideal_zero_read_seconds_upper_bound']=min(measured['read_s'],measured['total_s'])
     m['ideal_zero_read_fraction_upper_bound']=min(1.,measured['read_s']/measured['total_s'])
