@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")"
+CDPATH= cd -- "$(dirname "$0")"
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   echo "This project requires native Apple Silicon macOS." >&2
   exit 1
