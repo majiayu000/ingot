@@ -93,8 +93,22 @@ def paired_bound(differences):
     return {'n':n,'candidate_only_correct':plus,'reference_only_correct':minus,'difference':sum(differences)/n,'one_sided_lower':low-high,'passed':low-high>=-.02}
 
 def score_tasks(manifest,reference,candidate,fixtures,out):
-    r={(x['category'],x['id']):x for x in read_rows(reference)};c={(x['category'],x['id']):x for x in read_rows(candidate)}
+    def index(source, records):
+        result = {}
+        for row in records:
+            key = row['category'], row['id']
+            if key in result:
+                raise ValueError(f'{source}: duplicate task {key!r}')
+            result[key] = row
+        return result
+
+    tasks = index('manifest', manifest['tasks'])
+    r = index(reference, read_rows(reference))
+    c = index(candidate, read_rows(candidate))
     if set(r)!=set(c):raise RuntimeError('task ID mismatch')
+    unexpected = r.keys() - tasks.keys()
+    if unexpected:
+        raise ValueError(f'tasks absent from manifest: {unexpected!r}')
     valid={x['id'] for x in read_json(fixtures)['fixtures'] if x['passed']};rows=[]
     for task in manifest['tasks']:
         key=(task['category'],task['id'])
