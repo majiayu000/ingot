@@ -8,7 +8,7 @@
 </head>
 <body>
 <div id="app">
-<aside class="rail">
+<aside class="rail" id="sidebar">
   <div class="brand">
     <span><svg viewBox="0 0 24 24" aria-hidden="true"><path class="mark" d="M6 8h12l3 10H3L6 8Z"/><path class="mark-top" d="M6 8h12l1 3H5l1-3Z"/></svg>Ingot</span>
     <button id="collapse" class="plain square" title="Hide sidebar" aria-label="Hide sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4ZM9 5v14"/></svg></button>
@@ -34,10 +34,10 @@
   </div>
 </aside>
 <div class="column">
+  <button id="menu" class="plain square" title="Toggle sidebar" aria-label="Toggle sidebar" aria-controls="sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   <button id="expand" class="plain square" title="Show sidebar" aria-label="Show sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4ZM9 5v14"/></svg></button>
   <section class="view chatview" data-for="chat">
     <header>
-      <button id="menu" class="plain square" title="Conversations" aria-label="Conversations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <span id="chat-title"></span>
       <span class="spacer"></span>
       <button id="star" class="plain" hidden aria-pressed="false">Star</button>
