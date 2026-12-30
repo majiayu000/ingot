@@ -109,9 +109,12 @@ impl Sampler {
     }
     /// Records tokens that count as already used, such as the prompt.
     pub fn remember(&mut self, tokens: &[u32]) {
-        self.recent.extend_from_slice(tokens);
-        let extra = self.recent.len().saturating_sub(REPEAT_WINDOW);
+        // Long prompts only contribute their final window. Drop expired history
+        // before copying so the vector never grows with the prompt length.
+        let tokens = &tokens[tokens.len().saturating_sub(REPEAT_WINDOW)..];
+        let extra = (self.recent.len() + tokens.len()).saturating_sub(REPEAT_WINDOW);
         self.recent.drain(..extra);
+        self.recent.extend_from_slice(tokens);
     }
     pub fn sample(&mut self, logits: &[f32]) -> Result<u32> {
         if logits.is_empty() {
@@ -254,6 +257,28 @@ mod tests {
         assert_eq!(s.recent.len(), REPEAT_WINDOW);
         c.repeat_penalty = 0.;
         assert!(Sampler::new(c).is_err());
+    }
+    #[test]
+    fn remembered_prompt_retains_only_bounded_recent_window() {
+        let mut s = Sampler::new(config(0., 1., 0, 1)).unwrap();
+        let mut reference = Vec::new();
+        let prompt: Vec<u32> = (0..8192).collect();
+        for chunk in [
+            &prompt[..10],
+            &prompt[..0],
+            &prompt[..8192],
+            &prompt[..17],
+            &prompt[..64],
+            &prompt[..63],
+            &prompt[..1],
+        ] {
+            reference.extend_from_slice(chunk);
+            reference.drain(..reference.len().saturating_sub(REPEAT_WINDOW));
+            s.remember(chunk);
+            assert_eq!(s.recent, reference);
+        }
+        eprintln!("recent capacity: {}", s.recent.capacity());
+        assert!(s.recent.capacity() <= 2 * REPEAT_WINDOW);
     }
     #[test]
     fn greedy_and_filters() {
