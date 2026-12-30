@@ -349,7 +349,8 @@ function renameChat(c, title) {
 // models.js, and the restored page needs its script listening for "ingot-view".
 readChats().then(() => {
   show();
-  return catalogReady();
+  // A fixed-model server has no management catalog, but can still serve chat.
+  return catalogReady().catch(() => null);
 }).then(() => loadModels()).then((ids) => {
   // A new Mac starts on Models: there is nothing to chat with yet.
   if (ids && !ids.length) go("models");
