@@ -192,8 +192,12 @@
     address.append(element("code", "", url), button("Copy", (e) => copy(url, e.target)));
     const select = element("select");
     select.append(...models.map((m) => new Option(titles[m] || m, m)));
-    select.value = $("model").value;
-    server.append(element("div", "note good", "Ready"), address, field("Model for coding tools", select));
+    const current = $("model").value;
+    select.value = models.includes(current) ? current : models[0] || "";
+    select.disabled = !models.length;
+    const state = models.length ? element("div", "note good", "Ready")
+      : element("div", "note", "Download a model in Models to launch a coding tool.");
+    server.append(state, address, field("Model for coding tools", select));
     nodes.push(server);
     const help = element("div", "error-line");
     const list = element("div", "apps");
@@ -204,7 +208,7 @@
       const action = app.launch
         ? button("Launch", (e) => launchTool(app, select.value, e.target))
         : button("Show steps", () => { help.textContent = app.steps; help.style.color = "var(--text)"; });
-      if (app.launch) action.disabled = !app.installed;
+      if (app.launch) action.disabled = !app.installed || !models.length;
       card.append(body, action);
       list.append(card);
     }

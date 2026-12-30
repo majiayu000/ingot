@@ -68,7 +68,7 @@ function page(overrides = {}) {
   }
   return {
     calls, writes, settings, context,
-    async show() { listener({ detail: "settings" }); await settle(); },
+    async show(view = "settings") { listener({ detail: view }); await settle(); },
     deny() { denySettings = true; },
     setModelError(on) { failModels = on; },
     setCatalogError(on) { failCatalog = on; },
@@ -154,4 +154,52 @@ test("a pending update check cannot restore settings after settings access is de
   assert.equal(p.control("Context length"), undefined);
   assert.match(p.text(), /Settings are available only on this Mac/);
   assert.deepEqual(p.calls, ["/api/settings", "/v1/models", "/api/update", "/api/settings"]);
+});
+
+async function connect(current, ids, nativeApp = false) {
+  const p = page(), root = element("div"), commands = [];
+  Object.assign(p.context, {
+    $(id) {
+      if (id === "model") return { value: current };
+      assert.equal(id, "connect");
+      return root;
+    },
+    field(_label, control) { return control; },
+    native(message) { if (nativeApp) commands.push({ ...message }); return nativeApp; },
+    copy(command) { commands.push(command); },
+    async json(url) {
+      if (url === "/v1/models") return { data: ids.map(id => ({ id })) };
+      assert.equal(url, "/api/apps");
+      return { apps: [{ name: "Fixture", id: "fixture", installed: true, launch: true },
+        { name: "Manual", launch: false, steps: "fixture directions" }] };
+    },
+  });
+  await p.show("connect");
+  function nodes(node) { return [node, ...node.children.flatMap(nodes)]; }
+  const all = nodes(root);
+  return { picker: all.find(n => n.tag === "select"), commands,
+    launch: all.find(n => n.textContent === "Launch"), steps: all.find(n => n.textContent === "Show steps"),
+    text: all.map(n => n.textContent).join("\n") };
+}
+
+test("Connect falls back to a listed model when the chat picker is empty or stale", async () => {
+  for (const current of ["", "removed", "second"]) {
+    const p = await connect(current, ["first", "second"], current === "removed");
+    const expected = current === "second" ? "second" : "first";
+    assert.equal(p.picker.value, expected);
+    assert.equal(p.launch.disabled, false);
+    p.launch.onclick({ target: p.launch });
+    assert.deepEqual(p.commands, current === "removed"
+      ? [{ action: "terminal", tool: "fixture", model: expected }]
+      : ["ingot launch fixture --model " + expected]);
+  }
+});
+
+test("Connect with no models leaves manual setup available without offering an empty launch", async () => {
+  const p = await connect("removed", []);
+  assert.equal(p.picker.disabled, true);
+  assert.equal(p.launch.disabled, true);
+  assert.equal(p.steps.disabled, false);
+  assert.match(p.text, /Download a model/);
+  assert.doesNotMatch(p.text, /\bReady\b/);
 });
