@@ -356,8 +356,10 @@ token counters, prefill and decode tokens/s of the last request,
 `ingot_model_loaded{model=...}`, Metal allocated, peak (highest sampled)
 and recommended working-set bytes, kept sessions and their capacity, and
 uptime. `GET /v1/status` returns the same as JSON plus the active request
-(tokens generated so far), the default thinking level and the last 20
-requests with their speeds; the web page's Monitor tab polls it.
+(tokens generated so far), the default thinking level and up to 20 recent
+requests with a generation result and speeds. Errors and cancellations count
+toward request and outcome totals but do not produce speed records. The web
+page's Monitor tab polls this endpoint.
 
 ```sh
 curl -s localhost:8080/metrics | grep -v '^#'

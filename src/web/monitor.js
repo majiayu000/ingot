@@ -46,17 +46,21 @@
       ? s.active.generated_tokens + " tokens in " + duration(s.active.seconds) + (s.queued ? " · " + s.queued + " waiting" : "")
       : s.queued + " waiting";
     const last = s.recent[0];
+    const outcomes = t.outcomes || {};
+    const failures = [];
+    if (outcomes.error) failures.push(outcomes.error + " failed");
+    if (outcomes.cancelled) failures.push(outcomes.cancelled + " cancelled");
     $("cards").replaceChildren(
       card("Loaded model", s.model ? titles[s.model] || s.model : "None", s.context ? "context " + s.context.toLocaleString() : "loads with the first request"),
       card("Engine", state, stateSub),
       card("Metal memory", gib(m.metal_allocated_bytes),
         "peak " + gib(m.metal_peak_bytes) + " of " + gib(m.recommended_working_set_bytes) + " working set",
         m.recommended_working_set_bytes ? m.metal_allocated_bytes / m.recommended_working_set_bytes : 0),
-      card("Last request", last ? rate(last.decode_tokens_per_second) + " tok/s" : "–",
-        last ? "prefill " + rate(last.prefill_tokens_per_second) + " tok/s" + (last.mtp ? " · MTP" : "") : "no requests yet"),
+      card("Last measured request", last ? rate(last.decode_tokens_per_second) + " tok/s" : "–",
+        last ? "prefill " + rate(last.prefill_tokens_per_second) + " tok/s" + (last.mtp ? " · MTP" : "") : t.requests ? "no speeds recorded" : "no requests yet"),
       card("Kept sessions", s.sessions.kept + " / " + s.sessions.capacity, "for prompt prefix reuse"),
       card("Totals", t.requests + " requests",
-        t.prompt_tokens + " prompt (" + t.reused_tokens + " reused) · " + t.completion_tokens + " generated · up " + duration(s.uptime_seconds)),
+        (failures.length ? failures.join(", ") + " · " : "") + t.prompt_tokens + " prompt (" + t.reused_tokens + " reused) · " + t.completion_tokens + " generated · up " + duration(s.uptime_seconds)),
     );
     const table = document.createElement("table");
     const columns = [["Finished", true], ["Model", true], ["Prompt", false], ["Reused", false], ["Output", false],
@@ -80,7 +84,9 @@
     }
     const title = document.createElement("h3");
     title.className = "sub";
-    title.textContent = s.recent.length ? "Recent requests" : "No requests yet. Speeds of finished requests appear here.";
+    title.textContent = s.recent.length ? "Recent requests with speeds" : t.requests
+      ? "No request speeds recorded. Failed and cancelled requests have no speed record."
+      : "No requests yet. Speeds of finished requests appear here.";
     $("recent").replaceChildren(title, ...(s.recent.length ? [table] : []));
   }
 
