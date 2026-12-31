@@ -33,7 +33,9 @@ int main(int argc,char**argv){
    if(llama_decode(ctx,batch))return 6;llama_synchronize(ctx);
    for(int i=0;i<count;i++){const float*l=llama_get_logits_ith(ctx,i);if(!l)return 7;double maximum=-INFINITY;for(int j=0;j<nv;j++){if(!std::isfinite(l[j]))return 8;maximum=std::max(maximum,double(l[j]));}double sum=0;for(int j=0;j<nv;j++)sum+=std::exp(double(l[j])-maximum);total+=maximum+std::log(sum)-l[tokens[pos+i+1]];if(auto it=samples.find(pos+i);it!=samples.end()){auto bytes=std::streamsize(nv)*std::streamsize(sizeof(float));full.seekp(it->second*bytes);if(!full.write(reinterpret_cast<const char*>(l),bytes))return 9;}}
   }
-  double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();scores.precision(17);scores<<"{\"category\":\""<<cat<<"\",\"id\":\""<<id<<"\",\"tokens\":"<<tokens.size()-1<<",\"nll_sum\":"<<total<<",\"seconds\":"<<seconds<<"}\n";scores.flush();std::printf("TF %s/%s tokens=%zu nll=%.9f seconds=%.3f\n",cat.c_str(),id.c_str(),tokens.size()-1,total,seconds);std::fflush(stdout);
+  full.close();if(!full)return 9;
+  double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();scores.precision(17);scores<<"{\"category\":\""<<cat<<"\",\"id\":\""<<id<<"\",\"tokens\":"<<tokens.size()-1<<",\"nll_sum\":"<<total<<",\"seconds\":"<<seconds<<"}\n";scores.flush();if(!scores)return 9;std::printf("TF %s/%s tokens=%zu nll=%.9f seconds=%.3f\n",cat.c_str(),id.c_str(),tokens.size()-1,total,seconds);std::fflush(stdout);
  }
+ scores.close();if(!scores)return 9;
  llama_batch_free(batch);llama_free(ctx);llama_model_free(m);llama_backend_free();return 0;
 }

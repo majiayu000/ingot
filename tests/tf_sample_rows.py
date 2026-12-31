@@ -2,6 +2,8 @@
 import itertools
 import json
 import os
+import resource
+import signal
 from pathlib import Path
 import struct
 import subprocess
@@ -62,6 +64,36 @@ class TeacherForcingRowOrder(unittest.TestCase):
             proc = subprocess.run([binary,"unused",index,out],capture_output=True)
             blob = out/"sample-case.f32"
             return proc.returncode, blob.read_bytes() if blob.exists() else None, (out/"scores.jsonl").read_bytes()
+
+    def test_outputs_must_fit(self):
+        # A failed write can surface only on flush or close. Limit just the
+        # child process and retain its artifacts for comparison.
+        def limit(size):
+            def apply():
+                signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+                resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+            return apply
+
+        for binary in self.bins:
+            for positions, size, success in (("", 0, False),
+                                             (",".join(map(str, range(33))), 256, False),
+                                             (",".join(map(str, range(32))), 256, True)):
+                with self.subTest(driver=binary.name, size=size, positions=positions):
+                    with tempfile.TemporaryDirectory(dir=self.d) as temp:
+                        d = Path(temp)
+                        prompt, index, out = d/"input", d/"index", d/"out"
+                        prompt.write_bytes(struct.pack("<i", 0) * 34)
+                        index.write_text(f"sample\tcase\t{prompt}\t{positions}\n")
+                        result = subprocess.run([binary, "unused", index, out],
+                                                preexec_fn=limit(size), capture_output=True)
+                        if success:
+                            self.assertEqual(result.returncode, 0)
+                            self.assertEqual(json.loads((out/"scores.jsonl").read_text())["tokens"], 33)
+                            self.assertEqual((out/"sample-case.f32").stat().st_size, 256)
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertNotIn(b"TF sample/case", result.stdout)
+                            self.assertEqual((out/"scores.jsonl").read_bytes(), b"")
 
     def test_manifest_order(self):
         for binary in self.bins:
