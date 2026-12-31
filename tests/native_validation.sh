@@ -36,6 +36,27 @@ if QWEN_MODEL='' bash "$root/scripts/validate-native.sh" "$scratch/missing.log" 
 fi
 [[ ! -e "$NATIVE_TEST_CALLS" && ! -e "$scratch/missing.log" ]]
 
+# A log cannot alias any required weight or the optional vocabulary.
+printf '%s\n' 'synthetic input; preserve these bytes' > "$scratch/sentinel"
+for name in QWEN_MODEL QWEN_DRAFT GLM_MODEL GLM_DRAFT DRAFT_VOCAB; do
+  input="$scratch/$name.input"
+  cp "$scratch/sentinel" "$input"
+  case "$name" in
+    QWEN_DRAFT) alias_path="$input.symlink"; ln -s "$input" "$alias_path" ;;
+    GLM_MODEL) alias_path="$input.hardlink"; ln "$input" "$alias_path" ;;
+    *) alias_path="$input" ;;
+  esac
+  if env "$name=$input" bash "$root/scripts/validate-native.sh" "$alias_path" > "$scratch/collision.out" 2>&1; then
+    echo "input/log collision incorrectly passed for $name" >&2
+    exit 1
+  else
+    [[ $? == 2 ]]
+  fi
+  grep -Fq "log must be separate from $name" "$scratch/collision.out"
+  cmp "$scratch/sentinel" "$input"
+  [[ ! -e "$NATIVE_TEST_CALLS" ]]
+done
+
 set +e
 NATIVE_TEST_FAIL=yes bash "$root/scripts/validate-native.sh" "$scratch/failed.log" > "$scratch/failed.out" 2>&1
 status=$?
