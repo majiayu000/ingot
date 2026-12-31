@@ -14,9 +14,12 @@ with patch.dict(sys.modules, {"strata_tokenizer": types.ModuleType("strata_token
 
 
 class DraftVocabExport(unittest.TestCase):
-    def run_tool(self, base, *args):
+    def run_tool(self, base, *args, literals=()):
         pieces = [b"a", "中".encode(), b"b", b"c"]
-        tok = types.SimpleNamespace(tokens=pieces, token_bytes=pieces.__getitem__)
+        pieces.extend(s.encode() for s in literals)
+        tok = types.SimpleNamespace(tokens=[*pieces[:4], *literals],
+                                    special_tokens={s: 4 + i for i, s in enumerate(literals)},
+                                    token_bytes=pieces.__getitem__)
         stderr, write = io.StringIO(), Mock()
         argv = ["draft_vocab.py", "--gguf", "fixture", "--base", "base", *args]
         with patch.object(draft_vocab.ST, "Tokenizer", create=True) as loader, \
@@ -47,6 +50,20 @@ class DraftVocabExport(unittest.TestCase):
         code, _, write = self.run_tool([2, 0], "--add", "han", "--out", "subset")
         self.assertEqual(code, 0)
         write.assert_called_once_with(array("i", [2, 0, 1]).tobytes())
+
+    def test_script_addition_skips_literal_tokens(self):
+        for script in ("han", "cjk"):
+            with self.subTest(script=script):
+                code, _, write = self.run_tool([2], "--add", script, "--out", "subset",
+                                               literals=("<控制>", "<系统>"))
+                self.assertEqual(code, 0)
+                write.assert_called_once_with(array("i", [2, 1]).tobytes())
+
+    def test_explicit_base_keeps_literal_token(self):
+        code, _, write = self.run_tool([4, 2], "--add", "han", "--out", "subset",
+                                       literals=("<控制>", "<系统>"))
+        self.assertEqual(code, 0)
+        write.assert_called_once_with(array("i", [4, 2, 1]).tobytes())
 
     def test_stats_can_inspect_full_base(self):
         code, _, write = self.run_tool([0, 1, 2, 3], "--stats")
