@@ -362,8 +362,8 @@ fn parse_thinking(fields: &Map<String, Value>) -> Result<Option<Thinking>, ApiEr
 fn parse_tools(tools: Option<&Value>, choice: Option<&Value>) -> Result<Vec<Value>, ApiError> {
     let p = Some("tools");
     let tools = match tools {
-        None => vec![],
-        Some(Value::Array(items)) => items.clone(),
+        None => &[][..],
+        Some(Value::Array(items)) => items.as_slice(),
         Some(_) => return Err(bad("tools must be an array", p)),
     };
     for (i, tool) in tools.iter().enumerate() {
@@ -382,7 +382,7 @@ fn parse_tools(tools: Option<&Value>, choice: Option<&Value>) -> Result<Vec<Valu
         }
     }
     match choice.map(|c| c.as_str()) {
-        None | Some(Some("auto")) => Ok(tools),
+        None | Some(Some("auto")) => Ok(tools.to_vec()),
         Some(Some("none")) => Ok(vec![]),
         Some(_) => Err(bad(
             "tool_choice supports only \"auto\" and \"none\"",

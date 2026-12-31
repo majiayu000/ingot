@@ -441,3 +441,39 @@ fn valid_custom_integer_defaults_parse_in_chat_requests() {
     assert_eq!(parsed.sampling.seed, u64::MAX);
     assert_eq!(parsed.sampling.temperature, 0.3);
 }
+
+#[test]
+fn tools_choice_preserves_validation_and_order() {
+    let choices = [
+        None,
+        Some(json!("auto")),
+        Some(json!("none")),
+        Some(json!("required")),
+        Some(json!(null)),
+        Some(json!(false)),
+    ];
+    let valid = json!([{"type":"function","function":{"name":"a","description":"🦀","parameters":{"type":"object"}}},{"type":"function","function":{"name":"b"}}]);
+    for choice in &choices {
+        let result = parse_tools(Some(&valid), choice.as_ref());
+        match choice.as_ref().and_then(Value::as_str) {
+            Some("none") => assert!(result.unwrap().is_empty()),
+            Some("auto") => assert_eq!(result.unwrap(), valid.as_array().unwrap().clone()),
+            _ if choice.is_none() => assert_eq!(result.unwrap(), valid.as_array().unwrap().clone()),
+            _ => assert_eq!(result.unwrap_err().param, Some("tool_choice")),
+        }
+        let mut invalid = valid.clone();
+        invalid
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"function","function":{}}));
+        let error = parse_tools(Some(&invalid), choice.as_ref()).unwrap_err();
+        assert_eq!(error.param, Some("tools"));
+        assert!(error.message.starts_with("tools[2] must be"));
+        assert_eq!(
+            parse_tools(Some(&Value::Null), choice.as_ref())
+                .unwrap_err()
+                .param,
+            Some("tools")
+        );
+    }
+}
