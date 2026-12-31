@@ -8,6 +8,8 @@
 #include <cstdio>
 int main(int argc, char ** argv) {
     if (argc != 4) return 1;
+    std::ifstream index(argv[2]);
+    if (!index) { std::fputs("cannot open corpus index\n", stderr); return 10; }
     auto mp = llama_model_default_params();
     mp.vocab_only = true;
     auto * model = llama_model_load_from_file(argv[1], mp);
@@ -15,7 +17,7 @@ int main(int argc, char ** argv) {
     const auto * vocab = llama_model_get_vocab(model);
     std::filesystem::path output(argv[3]);
     if (!std::filesystem::create_directory(output)) return 3;
-    std::ifstream index(argv[2]); std::string line; int count = 0;
+    std::string line; int count = 0;
     while (std::getline(index, line)) {
         std::istringstream row(line); std::string mode, input, native;
         std::getline(row, mode, '\t'); std::getline(row, input, '\t'); std::getline(row, native);
@@ -38,5 +40,6 @@ int main(int argc, char ** argv) {
         ++count;
     }
     llama_model_free(model);
+    if (!index.eof() || index.bad()) { std::fputs("cannot read corpus index\n", stderr); return 10; }
     std::printf("tokenized_documents=%d\n", count); return 0;
 }
