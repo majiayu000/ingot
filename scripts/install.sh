@@ -49,6 +49,11 @@ run() {
 }
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# A PATH entry saved in .zshrc must still point here from a new terminal.
+case "$prefix" in
+  /*) ;;
+  *) prefix="$PWD/$prefix" ;;
+esac
 bindir="${prefix%/}/bin"
 
 # Prerequisites.
