@@ -29,27 +29,29 @@ if [[ "$(lipo -archs "$binary")" != arm64 ]]; then
   exit 1
 fi
 
-stage="$(mktemp -d)"
+mkdir -p "$dist"
+# Verify in a private directory on the destination filesystem before replacing release files.
+stage="$(mktemp -d "$dist/.release.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$stem"
 cp "$binary" "$stage/$stem/"
 cp README.md LICENSE CHANGELOG.md "$stage/$stem/"
 cp kernels/NOTICE "$stage/$stem/NOTICE"
 
-mkdir -p "$dist"
-archive="$dist/$stem.tar.gz"
+archive="$stage/$stem.tar.gz"
 tar -C "$stage" -czf "$archive" "$stem"
-(cd "$dist" && shasum -a 256 "$stem.tar.gz" > "$stem.tar.gz.sha256")
+(cd "$stage" && shasum -a 256 "$stem.tar.gz" > "$stem.tar.gz.sha256")
 
 # Verify the archive from an unrelated directory.
 check="$stage/check"
 mkdir "$check"
-(cd "$dist" && shasum -a 256 -c "$stem.tar.gz.sha256")
+(cd "$stage" && shasum -a 256 -c "$stem.tar.gz.sha256")
 tar -C "$check" -xzf "$archive"
 (cd "$check" && "./$stem/$name" --help > /dev/null)
 if [[ -n "${INGOT_SMOKE_MODEL:-}" ]]; then
   (cd "$check" && "./$stem/$name" dev tokenize "$INGOT_SMOKE_MODEL" "hello world")
 fi
 
-echo "$archive"
-cat "$archive.sha256"
+mv "$archive" "$archive.sha256" "$dist/"
+echo "$dist/$stem.tar.gz"
+cat "$dist/$stem.tar.gz.sha256"
