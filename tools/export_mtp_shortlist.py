@@ -11,6 +11,29 @@ import argparse
 from pathlib import Path
 
 
+# Keep validation scratch independent of the size of unchanged GGUF tensors.
+_COMPARE_BYTES = 1 << 20
+
+
+def _equal_tensor_bytes(source, written, ids=None):
+    import numpy as np
+
+    if ids is not None:
+        if written.shape != (len(ids), *source.shape[1:]):
+            return False
+        # Fancy indexing copies. Gather only a bounded group of complete rows.
+        step = max(1, _COMPARE_BYTES // max(1, source[:1].nbytes))
+        return all(_equal_tensor_bytes(source[ids[i:i + step]], written[i:i + step])
+                   for i in range(0, len(ids), step))
+
+    source, written = source.view(np.uint8), written.view(np.uint8)
+    if source.shape != written.shape:
+        return False
+    parts = np.nditer([source, written], flags=["buffered", "external_loop", "zerosize_ok"],
+                      order="C", buffersize=_COMPARE_BYTES)
+    return all(np.array_equal(original, exported) for original, exported in parts)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path, help="original full-vocabulary Q8_0/Q4_0 MTP GGUF")
@@ -54,7 +77,7 @@ def main() -> None:
                          sub_type=gguf.GGUFValueType.INT32)
     arrays = []
     for tensor in reader.tensors:
-        data = np.array(tensor.data[ids], copy=True) if tensor.name == "output.weight" else tensor.data
+        data = tensor.data[ids] if tensor.name == "output.weight" else tensor.data
         writer.add_tensor_info(tensor.name, data.shape, data.dtype, data.nbytes, tensor.tensor_type)
         arrays.append(data)
     writer.write_header_to_file()
@@ -63,6 +86,7 @@ def main() -> None:
     for data in arrays:
         writer.write_tensor_data(data, tensor_endianess=reader.endianess)
     writer.close()
+    del arrays, data  # Release the gathered output head before independent readback.
 
     check = gguf.GGUFReader(args.output)
     if check.get_field("strata.draft_vocab_ids").contents() != ids.tolist():
@@ -70,10 +94,9 @@ def main() -> None:
     if len(check.tensors) != len(reader.tensors):
         raise ValueError("export verification failed: tensor count differs")
     for old, new in zip(reader.tensors, check.tensors):
-        expected = old.data[ids] if old.name == "output.weight" else old.data
         if old.name != new.name or old.tensor_type != new.tensor_type:
             raise ValueError(f"export verification failed: tensor identity differs for {old.name}")
-        if not np.array_equal(expected.view(np.uint8), new.data.view(np.uint8)):
+        if not _equal_tensor_bytes(old.data, new.data, ids if old.name == "output.weight" else None):
             raise ValueError(f"export verification failed: tensor bytes differ for {old.name}")
     if not all(reader.fields[k].contents() == check.fields[k].contents()
                for k in reader.fields if k.startswith("tokenizer.")):
