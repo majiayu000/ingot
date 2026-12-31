@@ -25,8 +25,8 @@ class NativeRegressionSelection(unittest.TestCase):
                      "--model", str(self.root / "model.gguf"), "--corpus", str(self.corpus),
                      "--output", str(self.output), "--budget-gib", "4", "--prefix", "qwen"]
 
-    def reject(self, corpus, message, *, include_long=False):
-        self.corpus.write_text(json.dumps(corpus))
+    def reject(self, corpus, message, *, include_long=False, raw=False):
+        self.corpus.write_text(corpus if raw else json.dumps(corpus))
         command = [sys.executable, *self.argv]
         if include_long:
             command.append("--long")
@@ -34,6 +34,18 @@ class NativeRegressionSelection(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn(message, result.stderr)
         self.assertFalse(self.output.exists())
+
+    def test_duplicate_case_cannot_silently_replace_a_token_stream(self):
+        self.reject('{"qwen-small":{"file":"first.u32","tokens":1},'
+                    '"qwen-small":{"file":"second.u32","tokens":1}}',
+                    "duplicate corpus key 'qwen-small'", raw=True)
+
+    def test_ambiguous_case_metadata_fails_before_any_artifact(self):
+        for key, attributes in (("file", '"file":"a.u32","file":"b.u32","tokens":1'),
+                                ("tokens", '"file":"a.u32","tokens":2,"tokens":1')):
+            with self.subTest(key=key):
+                self.reject('{"qwen-small":{' + attributes + '}}',
+                            f"duplicate corpus key '{key}'", raw=True)
 
     def test_empty_corpus_fails_before_writing_output(self):
         self.reject({}, "no runnable qwen cases")

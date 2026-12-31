@@ -25,6 +25,15 @@ def read_logits(path, rows):
     return np.fromfile(path, dtype="<f4").reshape(rows, -1)
 
 
+def unique_corpus_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate corpus key {key!r}")
+        result[key] = value
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for key in ["baseline", "candidate", "model", "corpus", "output"]:
@@ -33,7 +42,10 @@ def main():
     p.add_argument("--budget-gib", type=int, required=True)
     p.add_argument("--long", action="store_true", help="include 2112-token sparse attention boundary case")
     a = p.parse_args()
-    corpus = json.loads(a.corpus.read_text())
+    try:
+        corpus = json.loads(a.corpus.read_text(), object_pairs_hook=unique_corpus_keys)
+    except ValueError as error:
+        p.error(f"invalid corpus index: {error}")
     if not isinstance(corpus, dict):
         p.error("corpus must be a JSON object keyed by case name")
     family = [(name, case) for name, case in corpus.items() if name.startswith(a.prefix + "-")]
