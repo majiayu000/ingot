@@ -16,14 +16,26 @@ def compare_tf(manifest,reference,candidate,out):
             raise RuntimeError(f'incomplete, unexpected or duplicate TF documents in {directory}')
         return index
     r=indexed(reference);c=indexed(candidate)
+    def read_logits(path, positions):
+        # Read bytes so a partial float is not silently discarded by np.fromfile.
+        vocab=154880
+        raw=np.fromfile(path,dtype=np.uint8)
+        if not positions or raw.nbytes!=positions*vocab*4:
+            raise ValueError(f'invalid GLM logit byte length: {path}')
+        values=raw.view('<f4').reshape(positions,vocab)
+        if not np.isfinite(values).all():
+            raise ValueError(f'nonfinite GLM logits: {path}')
+        return values.astype(np.float64)
     summary={};details=[];allkl=[];alltop=[];alloverlap=[];first=None
     for cat in ['zh','en','code','math','rare','total']:
         keys=[k for k in r if cat=='total' or k[0]==cat];nr=sum(r[k]['nll_sum'] for k in keys);nc=sum(c[k]['nll_sum'] for k in keys);tokens=sum(r[k]['tokens'] for k in keys)
         assert all(r[k]['tokens']==c[k]['tokens'] for k in keys)
         ratio=math.exp((nc-nr)/tokens);summary[cat]={'tokens':tokens,'reference_ppl':math.exp(nr/tokens),'candidate_ppl':math.exp(nc/tokens),'ppl_ratio':ratio,'passed':ratio<=(1.01 if cat=='total' else 1.02)}
     for doc in manifest['teacher_forcing']:
-        name=doc['category']+'-'+doc['id']+'.f32';a=np.fromfile(reference/name,dtype='<f4').reshape(len(doc['full_logits_positions']),-1).astype(np.float64);b=np.fromfile(candidate/name,dtype='<f4').reshape(a.shape).astype(np.float64)
-        assert a.shape[1]==154880 and np.isfinite(a).all() and np.isfinite(b).all()
+        name=doc['category']+'-'+doc['id']+'.f32'
+        positions=len(doc['full_logits_positions'])
+        a=read_logits(reference/name,positions)
+        b=read_logits(candidate/name,positions)
         am=a.max(axis=1,keepdims=True);bm=b.max(axis=1,keepdims=True);la=a-am-np.log(np.exp(a-am).sum(axis=1,keepdims=True));lb=b-bm-np.log(np.exp(b-bm).sum(axis=1,keepdims=True));kl=(np.exp(la)*(la-lb)).sum(axis=1);top=a.argmax(axis=1)==b.argmax(axis=1)
         for i,pos in enumerate(doc['full_logits_positions']):
             ia=np.argpartition(a[i],-32)[-32:];ib=np.argpartition(b[i],-32)[-32:];overlap=len(set(ia)&set(ib))/32
