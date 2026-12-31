@@ -70,15 +70,21 @@ impl Reader {
         self.input.read_exact(&mut data)?;
         Ok(data)
     }
+    // Fixed-width metadata fields need no temporary heap buffer.
+    fn fixed<const N: usize>(&mut self) -> Result<[u8; N]> {
+        let pos = self.input.stream_position()?;
+        if N as u64 > self.size.saturating_sub(pos) {
+            return Err(invalid("truncated GGUF value"));
+        }
+        let mut data = [0; N];
+        self.input.read_exact(&mut data)?;
+        Ok(data)
+    }
     fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(
-            self.bytes(4)?.try_into().map_err(|_| invalid("u32"))?,
-        ))
+        Ok(u32::from_le_bytes(self.fixed()?))
     }
     fn u64(&mut self) -> Result<u64> {
-        Ok(u64::from_le_bytes(
-            self.bytes(8)?.try_into().map_err(|_| invalid("u64"))?,
-        ))
+        Ok(u64::from_le_bytes(self.fixed()?))
     }
     fn string(&mut self) -> Result<String> {
         let n = usize::try_from(self.u64()?).map_err(invalid)?;
@@ -103,10 +109,8 @@ impl Reader {
                 }
                 Value::Array(a)
             }
-            0 | 1 | 7 => Value::Integer(u64::from(self.bytes(1)?[0])),
-            2 | 3 => Value::Integer(u64::from(u16::from_le_bytes(
-                self.bytes(2)?.try_into().map_err(|_| invalid("u16"))?,
-            ))),
+            0 | 1 | 7 => Value::Integer(u64::from(self.fixed::<1>()?[0])),
+            2 | 3 => Value::Integer(u64::from(u16::from_le_bytes(self.fixed()?))),
             4 | 5 => Value::Integer(u64::from(self.u32()?)),
             10 | 11 => Value::Integer(self.u64()?),
             6 => Value::Float(f32::from_bits(self.u32()?) as f64),
