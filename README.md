@@ -123,7 +123,7 @@ faster.
 
 | Compared with | Test | Result |
 | --- | --- | --- |
-| [Strata](docs/PERFORMANCE.md#vs-strata-on-mac) | Qwen3.8, same GGUF and MTP head, 1K and 4K prompts | Request time ratio 0.79–0.92; generation 15–47% faster |
+| [Strata](docs/PERFORMANCE.md#vs-strata-on-mac) | Qwen3.8, same GGUF and MTP head, 1K and 4K prompts | Mean request time ratios 0.86–0.92; decode throughput about 15.3–18.5% higher |
 | Strata | Same, 16K prompts without MTP | Tie (0.98–1.00); Strata's prompt processing is 4–7% faster |
 | [oMLX](docs/PERFORMANCE.md) | Qwen3.8, different quantization | Ratio 0.82 at 1K, 1.01 at 4K; oMLX's 4-bit weights score higher on quality |
 | [llama.cpp](docs/ENGINE.md#generic-architectures) | Seven standard GGUF models | Logits match to about 1e-4; generation within ±7%; prompt processing 8–20% slower |
