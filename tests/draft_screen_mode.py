@@ -55,6 +55,21 @@ class DraftMode(unittest.TestCase):
     def test_matching_modes_can_select_draft_head(self):
         self.assertEqual(screen()["selected_for_confirmation"], "q8-k1")
 
+    def test_only_the_declared_hot_round_can_enter_the_ranking(self):
+        # A fast duplicate warmup from q8-k1 would otherwise nominate it for confirmation.
+        for name, ids in (("duplicate warmup", (0, 0)), ("reversed", (1, 0)),
+                          ("missing", (0, None)), ("boolean", (False, True)),
+                          ("float", (0, 1.0)), ("skipped", (0, 2))):
+            def change(draft, row):
+                if draft and row["total_s"] == 1:
+                    value = ids[row["round"]]
+                    if value is None:
+                        del row["round"]
+                    else:
+                        row["round"] = value
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "warmup round 0"):
+                screen(change)
+
     def test_conflicting_and_missing_modes_fail(self):
         for expected, round_, field in ((True, 1, False), (False, 0, True),
                                         (True, 0, None), (False, 1, 0), (True, 1, 1)):
