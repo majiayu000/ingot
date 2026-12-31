@@ -4,12 +4,34 @@ function escapeHtml(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+// Pair parentheses within each non-whitespace destination. A closing parenthesis
+// inside a page title belongs to its URL; the next one ends the link.
+function inlineLinks(text) {
+  if (!text.includes("](")) return text;
+  const opens = [], closes = new Map();
+  for (const token of text.matchAll(/[()\s"]/g)) {
+    if (token[0] === "(") opens.push(token.index);
+    else if (token[0] === ")") {
+      if (opens.length) closes.set(opens.pop(), token.index);
+    } else opens.length = 0;
+  }
+  const start = /\[([^\]\n]+)\]\((https?:\/\/)/g;
+  let out = "", last = 0, match;
+  while ((match = start.exec(text))) {
+    const from = start.lastIndex - match[2].length;
+    const end = closes.get(from - 1);
+    if (end === undefined || end === start.lastIndex) continue;
+    out += text.slice(last, match.index) + '<a href="' + text.slice(from, end) +
+      '" target="_blank" rel="noopener noreferrer">' + match[1] + "</a>";
+    last = start.lastIndex = end + 1;
+  }
+  return out + text.slice(last);
+}
 // Inline Markdown on already escaped text; only http(s) links are allowed.
 function inline(text) {
   const codes = [];
   text = text.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
-  text = text
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+  text = inlineLinks(text)
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*\w])\*([^*\n]+)\*/g, "$1<em>$2</em>")
     .replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
