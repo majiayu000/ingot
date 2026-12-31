@@ -8,6 +8,7 @@ import argparse
 import ctypes
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -90,6 +91,23 @@ def output_errors(actual, expected):
     return float(np.abs(error).max()), relative_l2
 
 
+def check_report_identity(parser, args, target):
+    for option in ("model", "ggml", "binary"):
+        if os.path.samestat(target, getattr(args, option).stat()):
+            parser.error(f"--report and --{option} refer to the same file")
+
+
+def write_report(parser, args, report):
+    payload = json.dumps(report, indent=2) + "\n"
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    # Open without truncating; validate the actual open file before replacing its contents.
+    with args.report.open("a", encoding="utf-8") as stream:
+        check_report_identity(parser, args, os.fstat(stream.fileno()))
+        stream.seek(0)
+        stream.truncate(0)
+        stream.write(payload)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", type=pathlib.Path, required=True)
@@ -98,6 +116,12 @@ def main():
     ap.add_argument("--layer", type=int, default=0)
     ap.add_argument("--report", type=pathlib.Path, required=True)
     args = ap.parse_args()
+    try:
+        target = args.report.stat()
+    except FileNotFoundError:
+        pass
+    else:
+        check_report_identity(ap, args, target)
     reference = Reference(args.model, args.ggml, args.layer)
     width = reference.model.metadata["qwen4exp.embedding_length"]
     rng = np.random.default_rng(20261011)
@@ -143,8 +167,7 @@ def main():
               "ggml_sha256": hashlib.sha256(args.ggml.read_bytes()).hexdigest(),
               "numpy_version": np.__version__, "formats": sorted(reference.formats), "cases": results,
               "speed_comparison": "not performed"}
-    args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, indent=2) + "\n")
+    write_report(ap, args, report)
 
 
 if __name__ == "__main__":
