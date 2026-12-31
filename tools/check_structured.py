@@ -212,8 +212,15 @@ def main():
             "output_config": {"format": {"type": "json_schema", "schema": schema}},
         }
         r = post(base, "/v1/messages", body)
-        text = r["content"][0]["text"]
+        text = ""
         try:
+            parts = []
+            for block in r["content"]:
+                if block["type"] == "text":
+                    parts.append(block["text"])
+                elif block["type"] not in ("thinking", "redacted_thinking"):
+                    raise ValueError(f"unexpected content block: {block['type']}")
+            text = "".join(parts)
             jsonschema.validate(parse_output(text), schema)
             status = "ok" if r["stop_reason"] == "end_turn" else r["stop_reason"]
         except Exception as e:
