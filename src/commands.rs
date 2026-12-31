@@ -90,28 +90,42 @@ fn api_key() -> Option<String> {
     })
 }
 
-/// The server to talk to: `INGOT_HOST`, the app's port, or `serve`'s default.
-fn server() -> Option<String> {
+/// An explicit host is the only allowed target, even when it cannot be reached.
+fn select_server(
+    host: Option<OsString>,
+    saved: Option<u64>,
+    mut is_ingot: impl FnMut(&str) -> bool,
+) -> Result<Option<String>> {
+    if let Some(host) = host {
+        let host = host
+            .to_str()
+            .filter(|h| !h.trim().is_empty())
+            .ok_or_else(|| invalid("INGOT_HOST must be a nonempty UTF-8 address"))?;
+        let host = host.trim_end_matches('/');
+        let url = if host.contains("://") {
+            host.to_owned()
+        } else {
+            format!("http://{host}")
+        };
+        if is_ingot(&url) {
+            return Ok(Some(url));
+        }
+        return Err(invalid("no reachable Ingot server at INGOT_HOST"));
+    }
+    Ok(saved
+        .into_iter()
+        .chain([u64::from(settings::APP_PORT), 8080])
+        .map(|port| format!("http://127.0.0.1:{port}"))
+        .find(|url| is_ingot(url)))
+}
+
+fn server() -> Result<Option<String>> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(1)))
         .build()
         .into();
     let saved = settings::load().ok().and_then(|s| s["port"].as_u64());
-    let mut candidates = Vec::new();
-    if let Ok(host) = std::env::var("INGOT_HOST") {
-        candidates.push(if host.contains("://") {
-            host
-        } else {
-            format!("http://{host}")
-        });
-    }
-    for port in saved
-        .into_iter()
-        .chain([u64::from(settings::APP_PORT), 8080])
-    {
-        candidates.push(format!("http://127.0.0.1:{port}"));
-    }
-    candidates.into_iter().find(|url| {
+    select_server(std::env::var_os("INGOT_HOST"), saved, |url| {
         agent
             .get(format!("{url}/api/version"))
             .call()
@@ -122,7 +136,9 @@ fn server() -> Option<String> {
 }
 
 fn required_server() -> Result<String> {
-    server().ok_or_else(|| invalid("no Ingot server is running; open the app or run `ingot serve`"))
+    server()?.ok_or_else(|| {
+        invalid("no Ingot server is running; open the app or run `ingot serve`")
+    })
 }
 
 fn call(method: &str, url: &str, body: Option<&Value>) -> Result<Value> {
@@ -177,7 +193,7 @@ fn list() -> Result<()> {
 }
 
 fn ps() -> Result<()> {
-    let Some(url) = server() else {
+    let Some(url) = server()? else {
         println!("No Ingot server is running.");
         return Ok(());
     };
@@ -241,7 +257,7 @@ fn stop(name: &str) -> Result<()> {
 }
 
 fn remove(name: &str) -> Result<()> {
-    if let Some(url) = server() {
+    if let Some(url) = server()? {
         let body = json!({"model": name});
         call("DELETE", &format!("{url}/api/delete"), Some(&body))?;
     } else {
@@ -418,5 +434,59 @@ pub fn main(command: &str, args: &[OsString]) -> Result<()> {
         ("create", [name, "-f", file]) => create(name, file),
         ("launch", _) => launch(&args),
         _ => Err(invalid(USAGE)),
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_explicit_host_never_falls_back_to_another_server_or_disk() {
+        let mut probes = Vec::new();
+        let result = select_server(Some("chosen:4321".into()), Some(1111), |url| {
+            probes.push(url.to_owned());
+            url == "http://127.0.0.1:1111"
+        });
+        assert!(result.is_err()); // Ok(None) would send rm down the disk branch.
+        assert_eq!(probes, ["http://chosen:4321"]);
+    }
+
+    #[test]
+    fn valid_explicit_host_is_the_only_candidate() {
+        let target = "https://chosen:4321";
+        let mut probes = Vec::new();
+        let result = select_server(Some(format!("{target}/").into()), Some(1111), |url| {
+            probes.push(url.to_owned());
+            true
+        });
+        assert_eq!(result.unwrap().as_deref(), Some(target));
+        assert_eq!(probes, [target]);
+    }
+
+    #[test]
+    fn invalid_explicit_host_does_not_enable_default_discovery() {
+        use std::os::unix::ffi::OsStringExt;
+        for host in [OsString::from(" "), OsString::from_vec(vec![0xff])] {
+            assert!(select_server(Some(host), None, |_| panic!("unexpected probe")).is_err());
+        }
+    }
+
+    #[test]
+    fn automatic_discovery_keeps_its_order_and_allows_offline_use() {
+        let mut probes = Vec::new();
+        let result = select_server(None, Some(1111), |url| {
+            probes.push(url.to_owned());
+            false
+        });
+        assert_eq!(result.unwrap(), None);
+        assert_eq!(
+            probes,
+            [
+                "http://127.0.0.1:1111".to_owned(),
+                format!("http://127.0.0.1:{}", settings::APP_PORT),
+                "http://127.0.0.1:8080".to_owned(),
+            ]
+        );
     }
 }
