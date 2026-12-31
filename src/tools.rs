@@ -50,14 +50,18 @@ impl serde_json::ser::Formatter for PythonJsonFormatter {
 /// Jinja `tojson` (Python `json.dumps` defaults with `ensure_ascii=False`):
 /// `", "` and `": "` separators, keys in their original order.
 pub fn tojson(v: &Value) -> String {
-    use serde::Serialize;
     let mut bytes = Vec::new();
+    append_json(&mut bytes, v);
+    String::from_utf8(bytes).expect("JSON serializer emits UTF-8")
+}
+
+fn append_json(bytes: &mut Vec<u8>, v: &Value) {
+    use serde::Serialize;
     v.serialize(&mut serde_json::Serializer::with_formatter(
-        &mut bytes,
+        bytes,
         PythonJsonFormatter,
     ))
     .expect("JSON value serializes");
-    String::from_utf8(bytes).expect("JSON serializer emits UTF-8")
 }
 
 /// System turn when tools are given; `system` is the merged system text.
@@ -80,24 +84,27 @@ pub fn system_prompt(tools: &[Value], system: &str) -> String {
 
 /// Tool calls appended to an assistant turn whose trimmed content is `content`.
 pub fn render_calls(content: &str, calls: &[ToolCall]) -> String {
-    let mut out = String::new();
+    use std::io::Write;
+
+    let mut out = Vec::new();
     for (i, call) in calls.iter().enumerate() {
         if i > 0 {
-            out += "\n";
+            out.push(b'\n');
         } else if !content.is_empty() {
-            out += "\n\n";
+            out.extend_from_slice(b"\n\n");
         }
-        out += &format!("{CALL_START}\n<function={}>\n", call.name);
+        writeln!(out, "{CALL_START}\n<function={}>", call.name).expect("write to Vec");
         for (name, value) in &call.arguments {
-            let value = match value {
-                Value::String(s) => s.clone(),
-                v => tojson(v),
-            };
-            out += &format!("<parameter={name}>\n{value}\n</parameter>\n");
+            writeln!(out, "<parameter={name}>").expect("write to Vec");
+            match value {
+                Value::String(s) => out.extend_from_slice(s.as_bytes()),
+                v => append_json(&mut out, v),
+            }
+            out.extend_from_slice(b"\n</parameter>\n");
         }
-        out += &format!("</function>\n{CALL_END}");
+        write!(out, "</function>\n{CALL_END}").expect("write to Vec");
     }
-    out
+    String::from_utf8(out).expect("tool call text and JSON are UTF-8")
 }
 
 /// JSON schema type of a tool parameter, if declared.

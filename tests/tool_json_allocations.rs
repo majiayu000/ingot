@@ -77,3 +77,36 @@ fn exact_json_spelling_and_order() {
         assert_eq!(tojson(&value), reference(&value), "{text}");
     }
 }
+
+#[test]
+fn history_renders_raw_text_and_structured_arguments_into_one_buffer() {
+    use ingot::tools::{ToolCall, render_calls};
+
+    let mut calls = Vec::new();
+    let mut expected = String::from("\n");
+    for i in 0..128 {
+        let text = format!("line {i}\n中文 🦀 \"quoted\"");
+        let options = json!({"z": [i, true, null], "a": "escaped\nline"});
+        expected += &format!(
+            "\n<tool_call>\n<function=lookup>\n<parameter=text>\n{text}\n</parameter>\n\
+             <parameter=options>\n{}\n</parameter>\n</function>\n</tool_call>",
+            reference(&options)
+        );
+        calls.push(ToolCall {
+            name: "lookup".into(),
+            arguments: [
+                ("text".into(), Value::String(text)),
+                ("options".into(), options),
+            ]
+            .into_iter()
+            .collect(),
+        });
+    }
+
+    COUNT.with(|c| c.set(Some(0)));
+    let output = render_calls("intro", &calls);
+    let measured = COUNT.with(|c| c.replace(None).unwrap());
+    assert_eq!(output, expected);
+    eprintln!("history allocation and reallocation requests={measured}");
+    assert!(measured < 64, "per-argument temporary buffers");
+}
