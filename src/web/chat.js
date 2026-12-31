@@ -285,7 +285,9 @@ function projects() {
 }
 function renderProjects() {
   const ul = $("projects");
-  ul.replaceChildren(...projects().map(([name, count]) => {
+  const groups = projects();
+  if (projectFilter && !groups.some(([name]) => name === projectFilter)) projectFilter = null;
+  ul.replaceChildren(...groups.map(([name, count]) => {
     const li = document.createElement("li");
     li.className = name === projectFilter ? "active" : "";
     const label = document.createElement("span");
@@ -300,7 +302,7 @@ function renderProjects() {
   const select = $("project");
   const value = current ? current.project || "" : projectFilter || "";
   select.replaceChildren(new Option("No project", ""),
-    ...projects().map(([name]) => new Option(name, name)), new Option("New project…", "\u0001"));
+    ...groups.map(([name]) => new Option(name, name)), new Option("New project…", "\u0001"));
   select.value = value;
 }
 function renderChats() {
