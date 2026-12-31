@@ -27,11 +27,16 @@ def main():
     if native_names!=reference_names:
         raise ValueError(f'Different position directories: native-only={sorted(native_names-reference_names)}, reference-only={sorted(reference_names-native_names)}')
     rows=[]
+    vocabulary=None
     for directory in positions:
         metrics={}
         for name,(native,reference) in maps.items():
             source=values(a.reference/directory.name/reference);candidate=values(directory/native);m=stats(source,candidate)
             if name=='logits':
+                if vocabulary is None:
+                    vocabulary=len(source)
+                elif len(source)!=vocabulary:
+                    raise ValueError(f'Logit vocabulary width changed at position {directory.name}: expected {vocabulary}, got {len(source)}')
                 best=max(range(len(source)),key=source.__getitem__);actual=max(range(len(candidate)),key=candidate.__getitem__);rank=sorted(range(len(source)),key=source.__getitem__,reverse=True)
                 m.update(reference_argmax=best,native_argmax=actual,top1_equal=best==actual,reference_margin=source[rank[0]]-source[rank[1]],top32_overlap=len(set(rank[:32])&set(sorted(range(len(candidate)),key=candidate.__getitem__,reverse=True)[:32]))/32)
             metrics[name]=m
