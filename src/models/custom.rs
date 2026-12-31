@@ -4,7 +4,7 @@ use crate::{Result, invalid};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -150,11 +150,19 @@ pub fn list(root: &Path) -> Result<Vec<Custom>> {
         Err(e) => return Err(e),
     };
     let mut models = Vec::new();
+    let mut bytes = Vec::new();
     for entry in entries {
         let entry = entry?;
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "json") && !entry.file_type()?.is_dir() {
-            models.push(decode_saved_model(&fs::read(&path)?, &path)?);
+            bytes.clear();
+            fs::File::open(&path)?.read_to_end(&mut bytes)?;
+            models.push(decode_saved_model(&bytes, &path)?);
+            // Keep ordinary metadata storage for the next file without retaining
+            // an unusually large prompt buffer for the rest of the listing.
+            if bytes.capacity() > 64 * 1024 {
+                bytes = Vec::new();
+            }
         }
     }
     models.sort_by(|a, b| a.name.cmp(&b.name));
