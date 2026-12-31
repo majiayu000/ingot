@@ -16,14 +16,14 @@ def row(round_id, seconds=1.0):
 
 
 class RoundIdentity(unittest.TestCase):
-    def analyze(self, rows):
+    def analyze(self, rows, stderr_text="", flags=()):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             stdout, stderr, report = (root / name for name in ("out", "err", "report"))
             stdout.write_text("benchmark header\n" + "".join(json.dumps(x) + "\n" for x in rows))
-            stderr.write_text("")
+            stderr.write_text(stderr_text)
             report.write_text("prior report")
-            result = subprocess.run([sys.executable, str(TOOL), str(stdout), str(stderr),
+            result = subprocess.run([sys.executable, *flags, str(TOOL), str(stdout), str(stderr),
                                      str(report)], capture_output=True, text=True)
             return result, report.read_text()
 
@@ -34,6 +34,32 @@ class RoundIdentity(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("benchmark round", result.stderr)
                 self.assertEqual(data, "prior report")
+
+    def test_cache_checks_survive_python_optimization(self):
+        def trace(count):
+            lines = ["ROUND 0 START"]
+            for layer in range(count):
+                key = {"layer": layer, "shard": 0, "offset": layer}
+                event = {**key, "slots": 1, "slot_bytes": 4, "count": 1, "groups": [[0, 1]]}
+                lines.extend(("ROUTE_LAYER " + json.dumps(key), "ROUTE " + json.dumps(event)))
+            return "\n".join(lines + ["ROUND 0 END"])
+
+        for flags in ((), ("-O",), ("-OO",)):
+            for rows, stderr, message in (
+                ([{**row(0), "cache_misses": 1}], "", "cache accounting"),
+                ([{**row(0), "cache_misses": 1}], trace(1), "route geometry"),
+                ([{**row(0), "cache_hits": 48}], trace(48), "cache accounting"),
+            ):
+                with self.subTest(flags=flags, error=message):
+                    result, data = self.analyze(rows, stderr, flags)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+                    self.assertEqual(data, "prior report")
+            for count in (0, 48):
+                with self.subTest(flags=flags, count=count):
+                    result, data = self.analyze([{**row(0), "cache_misses": count}], trace(count), flags)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(data)["slot_budget_bytes"], count * 4)
 
     def test_complete_rounds_keep_measured_values(self):
         for ids in ([0], [0, 1, 2]):
