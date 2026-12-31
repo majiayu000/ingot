@@ -49,7 +49,8 @@ def main():
    (out/'runs.json').write_text(json.dumps(runs,indent=2)+'\n')
    for c,n in cases:
     rows=[v for v in runs if v['arm']==arm and v['category']==c and v['input']==n]
-    assert len({(v['output_sha256'],v['stop'],v['output_tokens']) for v in rows})==1,'Repeated greedy outputs changed'
+    if len({(v['output_sha256'],v['stop'],v['output_tokens']) for v in rows})!=1:
+     raise RuntimeError('Repeated greedy outputs changed')
  import numpy as np
  indices=np.random.default_rng(20261013).integers(0,6,size=(10000,6));report={};logs=[]
  for c,n in cases:
@@ -58,6 +59,6 @@ def main():
    times=np.array([v['total_s'] for v in values]);row[arm]={'median_total_s':float(np.median(times)),'range_total_s':[float(times.min()),float(times.max())],'sample_variance_s2':float(np.var(times,ddof=1)),'output_lengths':[v['output_tokens'] for v in values],'first_visible_s':[v['first_visible_s'] for v in values]}
   report[f'{c}-{n}']=row
  mean_logs=np.array(logs).mean(axis=0);boot=np.exp(mean_logs[indices].mean(axis=1));report['equal_weight_total']={'geometric_ratio':float(np.exp(mean_logs.mean())),'ci95':np.quantile(boot,[.025,.975]).tolist(),'conditional_10pct_speed_target':bool(np.exp(mean_logs.mean())<=.9 and np.quantile(boot,.975)<1),'quality_review_required':True}
- assert all(sha(p)==v for p,v in freeze.items()),'paired benchmark inputs changed'
+ if any(sha(p)!=v for p,v in freeze.items()):raise RuntimeError('paired benchmark inputs changed')
  (out/'summary.json').write_text(json.dumps(report,indent=2)+'\n');(e/'best-paired-complete.json').write_text(json.dumps({'completed':True,'summary':str(out/'summary.json'),'not_a_pure_kernel_ratio':True,'not_an_automatic_adoption':True},indent=2)+'\n')
 if __name__=='__main__':main()
