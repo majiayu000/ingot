@@ -25,8 +25,18 @@ def top32(scores):
 def summarize(root):
     plan = json.loads((root / "evaluation-freeze.json").read_text())
     limits = plan["thresholds"]
-    metadata = {arm: {x["id"]: x for x in records(root / (arm + "-teacher.txt"))}
-                for arm in ("A", "B")}
+    expected = {item["id"] for item in plan["inputs"]}
+    if len(expected) != len(plan["inputs"]):
+        raise ValueError("Duplicate document ID in frozen inputs")
+    metadata = {}
+    for arm in ("A", "B"):
+        rows = records(root / (arm + "-teacher.txt"))
+        by_id = {row["id"]: row for row in rows}
+        if len(by_id) != len(rows):
+            raise ValueError(f"{arm}: duplicate teacher record")
+        if by_id.keys() != expected:
+            raise ValueError(f"{arm}: teacher record IDs differ from frozen inputs")
+        metadata[arm] = by_id
     values = []
     documents = []
     for item in plan["inputs"]:
