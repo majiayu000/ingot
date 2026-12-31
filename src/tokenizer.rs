@@ -189,7 +189,7 @@ impl Tokenizer {
         let template = if !template_needed {
             None
         } else {
-            gguf_template(g, &tokens, eos)
+            gguf_template(g, eos)?
         };
         Ok(Self {
             backend: Backend::Bpe {
@@ -210,7 +210,6 @@ impl Tokenizer {
     /// the GGUF template.
     fn from_spm(g: &Gguf) -> Result<Self> {
         let vocab = crate::spm::Vocab::from_gguf(g)?;
-        let tokens = g.strings("tokenizer.ggml.tokens")?;
         let types = g.integers("tokenizer.ggml.token_type")?;
         let eos = g.integer("tokenizer.ggml.eos_token_id")? as u32;
         Ok(Self {
@@ -221,7 +220,7 @@ impl Tokenizer {
             glm: false,
             eos_tokens: vocab.eog.clone(),
             generic: true,
-            template: gguf_template(g, &tokens, eos),
+            template: gguf_template(g, eos)?,
             backend: Backend::Spm(Box::new(vocab)),
         })
     }
@@ -331,15 +330,22 @@ impl Tokenizer {
 }
 
 /// The GGUF chat template with the BOS/EOS token texts it may reference.
-fn gguf_template(g: &Gguf, tokens: &[String], eos: u32) -> Option<ChatTemplate> {
-    let name = |id: Option<usize>| id.and_then(|i| tokens.get(i)).cloned().unwrap_or_default();
-    g.optional_string("tokenizer.chat_template").map(|source| {
-        ChatTemplate::new(
-            source.to_owned(),
-            name(g.optional_integer("tokenizer.ggml.bos_token_id")),
-            name(Some(eos as usize)),
-        )
-    })
+fn gguf_template(g: &Gguf, eos: u32) -> Result<Option<ChatTemplate>> {
+    let Some(source) = g.optional_string("tokenizer.chat_template") else {
+        return Ok(None);
+    };
+    // Both backends already validated the strings. Read the two names from
+    // raw metadata, before any SentencePiece empty-token substitutions.
+    let tokens = g.array("tokenizer.ggml.tokens")?;
+    let name = |id: Option<usize>| match id.and_then(|i| tokens.get(i)) {
+        Some(crate::gguf::Value::Text(s)) => s.clone(),
+        _ => String::new(),
+    };
+    Ok(Some(ChatTemplate::new(
+        source.to_owned(),
+        name(g.optional_integer("tokenizer.ggml.bos_token_id")),
+        name(Some(eos as usize)),
+    )))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

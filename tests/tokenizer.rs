@@ -69,3 +69,66 @@ fn multi_turn_tokens_extend_single_turn() {
         assert_eq!(all, incremental, "{var}");
     }
 }
+
+#[test]
+fn chat_uses_original_gguf_token_names() {
+    use ingot::gguf::Value::{Array, Float, Integer, Text};
+
+    // Empty GGUF v3 directory; add only tokenizer metadata, no tensors.
+    let path = std::env::temp_dir().join(format!("ingot-template-{}.gguf", std::process::id()));
+    let mut header = b"GGUF\x03\0\0\0".to_vec();
+    header.extend(0u64.to_le_bytes());
+    header.extend(1u64.to_le_bytes());
+    header.extend(20u64.to_le_bytes());
+    header.extend(b"general.architecture");
+    header.extend(8u32.to_le_bytes());
+    header.extend(4u64.to_le_bytes());
+    header.extend(b"test");
+    use std::io::Write;
+    std::fs::File::create_new(&path)
+        .unwrap()
+        .write_all(&header)
+        .unwrap();
+    let mut g = Gguf::open(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let tokens = ["x", "<end>", "<start>"];
+    g.metadata.extend([
+        (
+            "tokenizer.ggml.tokens".into(),
+            Array(tokens.map(|s| Text(s.into())).into()),
+        ),
+        (
+            "tokenizer.ggml.token_type".into(),
+            Array([1, 3, 3].map(Integer).into()),
+        ),
+        ("tokenizer.ggml.bos_token_id".into(), Integer(2)),
+        ("tokenizer.ggml.eos_token_id".into(), Integer(1)),
+        ("tokenizer.ggml.add_space_prefix".into(), Integer(0)),
+        ("tokenizer.ggml.scores".into(), Array(vec![Float(0.0); 3])),
+        ("tokenizer.ggml.merges".into(), Array(vec![])),
+        ("tokenizer.ggml.pre".into(), Text("qwen2".into())),
+    ]);
+    for model in ["llama", "gemma4", "gpt2"] {
+        g.metadata
+            .insert("tokenizer.ggml.model".into(), Text(model.into()));
+        let key = "tokenizer.chat_template";
+        g.metadata.remove(key);
+        assert!(Tokenizer::from_gguf(&g).unwrap().chat("x").is_err());
+        g.metadata.insert(
+            key.into(),
+            Text("{{ bos_token }}{{ messages[0].content }}{{ eos_token }}".into()),
+        );
+        let tok = Tokenizer::from_gguf(&g).unwrap();
+        assert_eq!(tok.chat("x").unwrap(), [2, 0, 1], "{model}");
+    }
+
+    // SentencePiece replaces empty entries internally with [EMPTY_n].
+    // Templates must still see the original empty EOS text.
+    g.metadata
+        .insert("tokenizer.ggml.model".into(), Text("llama".into()));
+    g.metadata.insert(
+        "tokenizer.ggml.tokens".into(),
+        Array(["x", "", "<start>"].map(|s| Text(s.into())).into()),
+    );
+    assert_eq!(Tokenizer::from_gguf(&g).unwrap().chat("x").unwrap(), [2, 0]);
+}
