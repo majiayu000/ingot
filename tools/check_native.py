@@ -27,6 +27,8 @@ def main():
      fn=getattr(lib,'dequantize_row_'+suffix);fn.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_int64];fn.restype=None
      expected=np.empty(n,np.float32);source=ctypes.create_string_buffer(raw);fn(source,expected.ctypes.data,n)
     dest=pathlib.Path(tmp)/f'{name}-{row}.f32';subprocess.run([str(a.binary),'dev','dequant',str(a.model),t.name,str(row),str(dest)],check=True)
+    size=dest.stat().st_size
+    if size!=n*4:raise ValueError(f'{name} row {row}: expected {n*4} dequantized bytes, got {size}')
     actual=np.fromfile(dest,dtype='<f4');error=float(np.max(np.abs(actual-expected)))
     np.testing.assert_allclose(actual,expected,rtol=2e-6,atol=1e-8);report['formats'].append({'format':name,'tensor':t.name,'row':row,'max_abs':error})
   tk=None if a.tokenizer_oracle else Tokenizer.from_gguf(a.model)
