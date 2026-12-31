@@ -14,7 +14,7 @@ Macs, for the user on their own Mac. Work in a terminal on that Mac.
 
 - **Never use `sudo`** and never change system settings. Everything installs
   into the user's home folder.
-- **Ask before every large download.** Model files are 4.7 GiB to 102.5 GiB.
+- **Ask before every large download.** Use the size shown for the chosen model.
   Tell the user the model name, the download size and the destination folder,
   and wait for a clear yes. Do not pass `--yes` to `ingot run` unless the
   user approved that exact download.
@@ -41,7 +41,7 @@ sw_vers -productVersion      # must be 15 or later
 sysctl -n hw.memsize         # RAM in bytes, used to choose a model
 xcode-select -p              # must print a path; otherwise CLT are missing
 cargo --version              # must be 1.88 or later
-df -h ~                      # free disk space
+df -h ~                      # free space on the home volume
 ```
 
 - `uname -m` is not `arm64`: stop. Ingot needs Apple Silicon (or the
@@ -74,14 +74,20 @@ ingot models
 
 ### Step 3: choose a model with the user
 
-Read `ingot models`. It prints the "Metal working set" (GPU memory available
-on this Mac) and, per model, the download size and what it needs here. Main
-models are listed best first. Recommend the first one that does not say "too
-large for this Mac" or "SSD expert streaming" and whose download fits on disk.
-The `ingot` menu makes the same choice, so a user at a terminal can just press
-Enter.
+Read `ingot models`: check the main models' STATUS and RECOMMENDED BUDGET
+columns. A `present` main model that runs in memory needs no download. Offer
+it before suggesting a new model, even if the new model is listed first. Drafts
+are optional add-ons, not standalone chat models.
 
-Confirm the choice and the download size with the user, then download:
+For the CLI's exact default, open `ingot run` in an interactive terminal. At
+the model-number prompt, type `q` to leave without loading or downloading.
+The menu prefers a model that runs in memory. Within that group it prefers a
+downloaded model, then the longest fitting context, then catalog order. If the
+menu says no listed model fits, do not treat its default as a recommendation.
+
+If a download is needed, check the free space on the disk holding the printed
+model directory, not just the home disk. Confirm the model, destination and
+download size with the user before running:
 
 ```sh
 ingot pull MODEL
