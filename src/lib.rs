@@ -45,8 +45,8 @@ pub fn route(logits: &[f32], top: usize) -> Result<(Vec<usize>, Vec<f32>)> {
         return Err(invalid("invalid router scores or expert count"));
     }
     let mut ids: Vec<_> = (0..logits.len()).collect();
-    // Stable sort gives lower expert IDs priority on exact ties.
-    ids.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]));
+    // Explicitly preserve the lower-ID tie order without sort scratch storage.
+    ids.sort_unstable_by(|&a, &b| logits[b].total_cmp(&logits[a]).then_with(|| a.cmp(&b)));
     ids.truncate(top);
     // Softmax followed by renormalization of the selected experts is equivalent
     // to softmax over their logits. No bias or route scaling in this checkpoint.
