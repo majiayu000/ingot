@@ -68,7 +68,8 @@ class TensorInfo:
         if geom is None:
             return None
         block_elems, block_bytes = geom
-        if self.elements % block_elems:
+        # GGUF blocks are packed within a row, never across row boundaries.
+        if not self.shape or any(d <= 0 for d in self.shape) or self.shape[0] % block_elems:
             return None
         return self.elements // block_elems * block_bytes
 
