@@ -110,3 +110,51 @@ fn rendering_avoids_cloning_tool_argument_objects() {
     eprintln!("argument-sized allocations={measured}");
     assert_eq!(measured, 1, "context assembly copied tool arguments twice");
 }
+
+#[test]
+fn merging_system_reuses_owned_message_text() {
+    let template = ChatTemplate::new(
+        "{{ messages[0].content | length }}".into(),
+        "".into(),
+        "".into(),
+    );
+    let messages = [
+        Message::new(Role::System, "x".repeat(PAYLOAD)),
+        Message::user("Hi"),
+    ];
+    let before = messages.clone();
+    COUNT.with(|c| c.set(Some(0)));
+    let output = template.render(&messages, &[], None).unwrap();
+    let measured = COUNT.with(|c| c.replace(None).unwrap());
+    assert_eq!(output, (PAYLOAD + 4).to_string());
+    assert_eq!(messages, before);
+    eprintln!("system-sized allocations={measured}");
+    assert_eq!(measured, 1);
+}
+
+#[test]
+fn merged_system_keeps_empty_messages_and_order() {
+    let template = ChatTemplate::new(
+        "{% for m in messages %}[{{ m.role }}={{ m.content }}]{% endfor %}".into(),
+        "".into(),
+        "".into(),
+    );
+    let messages = [
+        Message::new(Role::System, ""),
+        Message::user("Hi"),
+        Message::new(Role::System, "Rules"),
+        Message::user("Later"),
+    ];
+    assert_eq!(
+        template.render(&messages, &[], None).unwrap(),
+        "[user=\n\nRules\n\nHi][user=Later]"
+    );
+    let messages = [
+        Message::new(Role::System, ""),
+        Message::new(Role::Assistant, "OK"),
+    ];
+    assert_eq!(
+        template.render(&messages, &[], None).unwrap(),
+        "[user=][assistant=OK]"
+    );
+}
