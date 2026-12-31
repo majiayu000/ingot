@@ -164,3 +164,42 @@ test("a failed Monitor key retry clears the obsolete prompt and resumes polling"
   await settle();
   assert.equal(p.model(), "back online");
 });
+
+test("an error and cancellation show their totals without claiming no requests", async () => {
+  const p = page(), status = p.status("fixture");
+  Object.assign(status.totals, { requests: 2, outcomes: { error: 1, cancelled: 1 } });
+  p.show("monitor");
+  p.requests[0].resolve({ ok: true, json: async () => status });
+  await settle();
+  const [last, , totals] = p.byId.cards.children.slice(3);
+  assert.equal(last.children[2].textContent, "no speeds recorded");
+  assert.equal(totals.children[1].textContent, "2 requests");
+  assert.match(totals.children[2].textContent, /1 failed, 1 cancelled/);
+  assert.match(p.byId.recent.children[0].textContent, /^No request speeds recorded/);
+});
+
+test("the latest measured speed is not labeled as the last request after a failure", async () => {
+  const p = page(), status = p.status("fixture");
+  Object.assign(status.totals, { requests: 2, outcomes: { stop: 1, error: 1 } });
+  status.recent.push({ model: "fixture", finished: 1, prompt_tokens: 5, reused_tokens: 0,
+    completion_tokens: 2, prefill_tokens_per_second: 10, decode_tokens_per_second: 4,
+    finish: "stop", mtp: false });
+  p.show("monitor");
+  p.requests[0].resolve({ ok: true, json: async () => status });
+  await settle();
+  const [last, , totals] = p.byId.cards.children.slice(3);
+  assert.equal(last.children[0].textContent, "Last measured request");
+  assert.equal(last.children[1].textContent, "4.0 tok/s");
+  assert.match(totals.children[2].textContent, /1 failed/);
+  assert.equal(p.byId.recent.children[1].children.length, 2);
+});
+
+test("a fresh server still has no requests or failure summary", async () => {
+  const p = page();
+  p.show("monitor");
+  p.respond(0, "fixture");
+  await settle();
+  assert.equal(p.byId.cards.children[3].children[2].textContent, "no requests yet");
+  assert.match(p.byId.recent.children[0].textContent, /^No requests yet/);
+  assert.doesNotMatch(p.byId.cards.children[5].children[2].textContent, /failed|cancelled/);
+});
