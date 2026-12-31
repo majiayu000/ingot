@@ -18,6 +18,10 @@ expected = set(index_rows(manifest, m['tasks']))
 arms = []
 for path in (reference, autoregressive, speculative):
     arm = index_rows(path, map(json.loads, path.read_text().splitlines()))
+    for key, generation in arm.items():
+        tokens = generation['tokens']
+        if not isinstance(tokens, list) or any(type(t) is not int or not 0 <= t <= 0xffffffff for t in tokens):
+            raise ValueError(f'{path}: expected an array of uint32 token IDs for {key!r}')
     missing, extra = expected - arm.keys(), arm.keys() - expected
     if missing or extra:
         raise ValueError(f'{path}: task IDs differ (missing={missing!r}, extra={extra!r})')
