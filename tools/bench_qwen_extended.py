@@ -5,6 +5,11 @@ from apple_process_memory import MemoryMonitor
 from bench_qwen_pair import environment
 
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def ordered_rounds(samples, expected):
+ return (len(samples)==expected and
+         all(isinstance(row,dict) and type(row.get('round')) is int and row['round']==index
+             for index,row in enumerate(samples)))
+
 def execute(out,name,cmd,env,budget,timeout=1800,*,native=True):
  before=environment();start=time.monotonic();failure=None
  with (out/(name+'.stdout')).open('x') as stdout,(out/(name+'.stderr')).open('x') as stderr:
@@ -45,7 +50,9 @@ def main():
    for n in [1024,4096]:
     cmd=[oracle,q,e/('workloads/chinese-%d.u32'%n),str(n+256),'16','1',str(c['slots']),str(c['batch'])]
     row=execute(out,'slots%d-batch%d-%d'%(c['slots'],c['batch'],n),cmd,env,a.budget_gib,native=False);jobs.append(row);(out/'runs.json').write_text(json.dumps(jobs,indent=2)+'\n')
-    if not row['failure'] and (len(row['samples'])!=2 or (row['samples'][0]['tokens'],row['samples'][0]['stop'])!=(row['samples'][1]['tokens'],row['samples'][1]['stop'])):row['failure']='missing/repeated result mismatch'
+    if not row['failure']:
+     if not ordered_rounds(row['samples'],2):row['failure']='expected ordered warmup and measured rounds 0, 1'
+     elif (row['samples'][0]['tokens'],row['samples'][0]['stop'])!=(row['samples'][1]['tokens'],row['samples'][1]['stop']):row['failure']='repeated result mismatch'
     selected.append(row);print(json.dumps({k:row[k] for k in ['name','exit','failure','seconds']}),flush=True)
    eligible=all(v['failure'] is None for v in selected);candidates.append({**c,'eligible':eligible,'geometric_total_s':math.exp(sum(math.log(v['samples'][1]['total_s']) for v in selected)/2) if eligible else None})
   valid=[v for v in candidates if v['eligible']];result={'candidates':candidates,'selected':min(valid,key=lambda v:v['geometric_total_s']) if valid else None,'qualified_comparison_available':bool(valid)}
@@ -56,7 +63,7 @@ def main():
    for arm in (['A','B'] if pair%2==0 else ['B','A']):
     cmd=[binary,q,str(a.budget_gib),'2560','256','off' if arm=='A' else 'on',*prompts];row=execute(out,'pair%d-%s'%(pair,arm),cmd,env,a.budget_gib);row.update(pair=pair,arm=arm)
     if row['failure'] is None:
-     if len(row['samples'])!=5:row['failure']='missing round metrics'
+     if not ordered_rounds(row['samples'],5):row['failure']='expected ordered warmup and measured rounds 0 through 4'
      elif row['samples'][1]['prefix_reused_tokens']!=0:row['failure']='first measured request unexpectedly reused warmup'
      elif arm=='B' and any(s['prefix_reused_tokens']<=0 for s in row['samples'][2:]):row['failure']='later conversation did not hit prefix'
      elif arm=='A' and any(s['prefix_reused_tokens'] for s in row['samples']):row['failure']='cache-off unexpectedly reused prefix'
