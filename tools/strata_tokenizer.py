@@ -299,8 +299,12 @@ def extract(gguf_path, out_dir) -> dict:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     from gguf_reader import GGUFFile
     tpl = GGUFFile(pathlib.Path(gguf_path)).metadata.get("tokenizer.chat_template")
+    template_path = out / "chat_template.jinja"
     if tpl:
-        (out / "chat_template.jinja").write_text(tpl, encoding="utf-8", newline="\n")
+        template_path.write_text(tpl, encoding="utf-8", newline="\n")
+    else:
+        # Re-extracting into a pack must not keep a previous model's template.
+        template_path.unlink(missing_ok=True)
     return cfg
 
 
