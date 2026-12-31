@@ -102,6 +102,7 @@ impl Manifest {
                 .filter(|gib| gib.is_finite() && *gib > 0.0)
         };
         let mut models: Vec<Model> = Vec::new();
+        let mut indices: HashMap<&str, usize> = HashMap::new();
         let mut keys: HashSet<&str> = HashSet::new();
         for (n, raw) in text.lines().enumerate() {
             let line = raw.trim();
@@ -113,7 +114,7 @@ impl Manifest {
                 if let Some(last) = models.last() {
                     check_model(last, &keys)?;
                 }
-                if name.is_empty() || models.iter().any(|m| m.name == name) {
+                if name.is_empty() || indices.insert(name, models.len()).is_some() {
                     return Err(error("empty or duplicate model name"));
                 }
                 models.push(Model {
@@ -218,9 +219,9 @@ impl Manifest {
         check_model(last, &keys)?;
         for m in &models {
             if let Some(draft) = &m.draft
-                && !models
-                    .iter()
-                    .any(|d| &d.name == draft && d.kind == Kind::Draft)
+                && !indices
+                    .get(draft.as_str())
+                    .is_some_and(|&i| models[i].kind == Kind::Draft)
             {
                 return Err(invalid(format!(
                     "model {}: draft {draft} is not a draft model",
