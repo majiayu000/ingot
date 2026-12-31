@@ -231,12 +231,8 @@ impl Vocab {
                     if self.ranks.is_some() {
                         self.bpe(&raw.replace(' ', SPACE), &mut out)?;
                     } else {
-                        let prefix = if self.add_space_prefix && prev_special {
-                            " "
-                        } else {
-                            ""
-                        };
-                        self.spm(&format!("{prefix}{raw}").replace(' ', SPACE), &mut out)?;
+                        let prefix = self.add_space_prefix && prev_special;
+                        self.spm(&normalize_spaces(raw, prefix), &mut out)?;
                     }
                     prev_special = false;
                 }
@@ -432,6 +428,25 @@ impl Vocab {
         }
         Ok(())
     }
+}
+
+// Allocate the final UTF-8 spelling directly instead of building an
+// unescaped, prefixed copy and then replacing its ASCII spaces.
+fn normalize_spaces(text: &str, prefix: bool) -> String {
+    let spaces = text.bytes().filter(|&b| b == b' ').count();
+    let size = text.len() + spaces * (SPACE.len() - 1) + usize::from(prefix) * SPACE.len();
+    let mut normalized = String::with_capacity(size);
+    if prefix {
+        normalized.push_str(SPACE);
+    }
+    let mut start = 0;
+    for (index, _) in text.match_indices(' ') {
+        normalized.push_str(&text[start..index]);
+        normalized.push_str(SPACE);
+        start = index + 1;
+    }
+    normalized.push_str(&text[start..]);
+    normalized
 }
 
 fn is_space(b: u8) -> bool {
